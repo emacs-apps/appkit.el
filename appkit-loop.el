@@ -109,6 +109,11 @@
   status
   fault)
 
+(defvar appkit-loop-idle-hook nil
+  "Hook run after the outermost loop pass has unwound.
+Callbacks should schedule work, not perform transitions or measurements.
+Runs on normal completion and nonlocal exit, with no active loop binding.")
+
 (defvar appkit-loop--active-loop nil
   "Loop whose serialized pass currently owns runtime execution.")
 
@@ -585,7 +590,9 @@ Return the total number of envelopes removed."
                   :companions companions
                   :start-revision start-revision
                   :end-revision (appkit-loop--revision loop)))))))
-      (appkit-loop--schedule loop))
+      (appkit-loop--schedule loop)
+      (unless appkit-loop--active-loop
+        (run-hooks 'appkit-loop-idle-hook)))
     processed))
 
 (defun appkit-loop--resignal-fault (loop)

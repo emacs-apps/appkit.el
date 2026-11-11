@@ -789,6 +789,35 @@
       (appkit-loop-stop source)
       (appkit-loop-stop target))))
 
+(ert-deftest appkit-loop-idle-hook-waits-for-outermost-unwind ()
+  (let ((calls 0)
+        (appkit-loop-idle-hook nil))
+    (add-hook 'appkit-loop-idle-hook
+              (lambda ()
+                (should-not appkit-loop--active-loop)
+                (should-not appkit-loop--active-loops)
+                (cl-incf calls)))
+    (appkit-loop-test--with-loop
+        (inner :model nil
+               :update (lambda (_model message) (appkit-loop-accept message)))
+      (appkit-loop-test--with-loop
+          (outer :model nil
+                 :update (lambda (_model message) (appkit-loop-accept message))
+                 :after-pass
+                 (lambda (&rest _)
+                   (appkit-loop-post inner 'nested)
+                   (appkit-loop-run-pass inner)
+                   (should (= calls 0))))
+        (appkit-loop-post outer 'normal)
+        (appkit-loop-run-pass outer)
+        (should (= calls 1))
+        ;; A nonlocal exit must release waiters as well.
+        (setf (appkit-loop--after-pass outer)
+              (lambda (&rest _) (throw 'leave 'left)))
+        (appkit-loop-post outer 'throw)
+        (should (eq (catch 'leave (appkit-loop-run-pass outer)) 'left))
+        (should (= calls 2))))))
+
 (provide 'appkit-loop-test)
 
 ;;; appkit-loop-test.el ends here

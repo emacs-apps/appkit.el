@@ -148,14 +148,23 @@ client pass, and nil otherwise."
                 (setf (appkit-scroll-observer-checking-p observer) nil))
               'checked)))))))
 
-(defun appkit-scroll-observer--run-deferred-check (observer)
-  "Run OBSERVER's one deferred post-redisplay measurement."
+(defun appkit-scroll-observer--clear-deferred-check (observer)
+  "Release OBSERVER's pending timer or pass-completion hook."
   (let ((handle (appkit-scroll-observer-deferred-check-handle observer)))
     (setf (appkit-scroll-observer-deferred-check-handle observer) nil
           (appkit-scroll-observer-handles observer)
           (delq handle (appkit-scroll-observer-handles observer)))
     (when handle
-      (appkit-retire-handle handle)))
+      (appkit-cancel-handle handle))))
+
+(defun appkit-scroll-observer--resume-check (observer)
+  "Schedule OBSERVER's measurement after the active pass and redisplay."
+  (appkit-scroll-observer--clear-deferred-check observer)
+  (appkit-scroll-observer--defer-check observer))
+
+(defun appkit-scroll-observer--run-deferred-check (observer)
+  "Run OBSERVER's one deferred post-redisplay measurement."
+  (appkit-scroll-observer--clear-deferred-check observer)
   (when (and (appkit-scroll-observer-active-p observer)
              (appkit-surface-live-p (appkit-scroll-observer-owner observer)))
     (appkit-scroll-observer--check-visibility observer)
@@ -165,16 +174,24 @@ client pass, and nil otherwise."
       (appkit-scroll-observer--check-window observer window))))
 
 (defun appkit-scroll-observer--defer-check (observer)
-  "Schedule one lifecycle-owned post-redisplay check for OBSERVER."
+  "Schedule one lifecycle-owned post-redisplay check for OBSERVER.
+During a pass, wait for its completion instead of polling from nested input."
   (when (and (appkit-scroll-observer-active-p observer)
              (appkit-surface-live-p (appkit-scroll-observer-owner observer))
              (not (appkit-scroll-observer-deferred-check-handle observer)))
-    (let* ((timer
-            (run-with-idle-timer
-             0 nil #'appkit-scroll-observer--run-deferred-check observer))
+    (let* ((owner (appkit-scroll-observer-owner observer))
            (handle
-            (appkit-register-handle
-             (appkit-scroll-observer-owner observer) 'timer timer)))
+            (if appkit-loop--active-loop
+                (let ((resume
+                       (lambda ()
+                         (appkit-scroll-observer--resume-check observer))))
+                  (add-hook 'appkit-loop-idle-hook resume)
+                  (appkit-register-handle
+                   owner 'hook (list 'appkit-loop-idle-hook resume nil nil)))
+              (appkit-register-handle
+               owner 'timer
+               (run-with-idle-timer
+                0 nil #'appkit-scroll-observer--run-deferred-check observer)))))
       (setf (appkit-scroll-observer-deferred-check-handle observer) handle
             (appkit-scroll-observer-handles observer)
             (cons handle (appkit-scroll-observer-handles observer))))))
