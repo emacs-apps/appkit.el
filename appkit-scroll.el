@@ -74,16 +74,23 @@ Numeric START-BOUND clamps the result after application-owned leading content."
   "Return WINDOW's verified visible end in the current buffer, or nil.
 
 Numeric END-BOUND clamps the result before application-owned trailing content.
-An unredisplayed window may report `point-max' even when that position is not
-visible; reject such stale measurements instead of triggering edge actions."
+Reuse the recorded end when WINDOW's display is up-to-date.  Otherwise compute
+and verify it: an unredisplayed window may report `point-max' even when that
+position is not visible."
   (when (and (window-live-p window)
              (eq (window-buffer window) (current-buffer)))
-    (when-let* ((visible-end (window-end window t))
-                (probe (max (point-min) (1- visible-end)))
-                ((pos-visible-in-window-p probe window t)))
-      (if (numberp end-bound)
-          (min visible-end end-bound)
-        visible-end))))
+    ;; Unlike `window-end', `window-line-height' rejects outdated display
+    ;; matrices.  A valid matrix already proves the recorded end is visible;
+    ;; calling `pos-visible-in-window-p' would lay out the whole window again.
+    (let* ((up-to-date-p (window-line-height 0 window))
+           (visible-end (window-end window (not up-to-date-p))))
+      (when (and visible-end
+                 (or up-to-date-p
+                     (pos-visible-in-window-p
+                      (max (point-min) (1- visible-end)) window t)))
+        (if (numberp end-bound)
+            (min visible-end end-bound)
+          visible-end)))))
 
 (defun appkit-scroll-window-visible-range
     (window &optional start-bound end-bound)
@@ -360,7 +367,7 @@ the Surface buffer, including when its last visible window disappears."
                       (setq previous current)
                       (funcall function surface))))))
     (appkit-scroll-observer-install
-     surface :start-function check :end-function check :visibility-function check)))
+     surface :start-function check :visibility-function check)))
 
 (provide 'appkit-scroll)
 
