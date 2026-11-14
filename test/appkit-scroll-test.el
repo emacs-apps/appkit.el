@@ -416,6 +416,43 @@
          (should (= scans 1))
          (should (equal '((one two)) notifications)))))))
 
+(ert-deftest appkit-scroll-observe-property-ignores-window-traversal-order ()
+  (with-temp-buffer
+    (insert (propertize "one" 'row '(session "one"))
+            (propertize "two" 'row '(session "two")))
+    (let ((windows '(left right)) check notifications)
+      (cl-letf (((symbol-function 'get-buffer-window-list)
+                 (lambda (&rest _) windows))
+                ((symbol-function 'appkit-scroll-window-visible-range)
+                 (lambda (window &rest _)
+                   (if (eq window 'left) '(1 . 4) '(4 . 7))))
+                ((symbol-function 'appkit-scroll-observer-install)
+                 (lambda (_owner &rest options)
+                   (setq check (plist-get options :start-function)))))
+        (appkit-scroll-observe-property
+         'owner 'row
+         (lambda (_) (push (appkit-scroll-visible-property-values 'row)
+                           notifications)))
+        ;; Selecting a different frame rotates `get-buffer-window-list'.
+        ;; The visible set has not changed, so no render should be requested.
+        (setq windows '(right left))
+        (funcall check)
+        (setq windows '(left right))
+        (funcall check)
+        (should-not notifications)
+        ;; Equal keys need not be the same object.
+        (put-text-property 1 4 'row (list 'session (copy-sequence "one")))
+        (funcall check)
+        (should-not notifications)
+        ;; A replacement with the same cardinality must still be reported.
+        (put-text-property 4 7 'row '(session "three"))
+        (funcall check)
+        (should (equal notifications '(((session "one") (session "three")))))
+        (setq windows nil)
+        (funcall check)
+        (should (= (length notifications) 2))
+        (should-not (car notifications))))))
+
 (provide 'appkit-scroll-test)
 
 ;;; appkit-scroll-test.el ends here

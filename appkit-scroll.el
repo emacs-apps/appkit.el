@@ -359,15 +359,25 @@ windows does not report a loss of visibility.  At least one callback is needed."
 (defun appkit-scroll-observe-property (surface property function)
   "Call FUNCTION with SURFACE when its visible PROPERTY values change.
 Use the same Surface-owned observer as history paging.  FUNCTION runs in
-the Surface buffer, including when its last visible window disappears."
-  (let* ((previous (appkit-scroll-visible-property-values property))
-         (check (lambda (&rest _)
-                  (let ((current (appkit-scroll-visible-property-values property)))
-                    (unless (equal current previous)
-                      (setq previous current)
-                      (funcall function surface))))))
-    (appkit-scroll-observer-install
-     surface :start-function check :visibility-function check)))
+the Surface buffer, including when its last visible window disappears.
+Only changes to the visible set matter, not window or frame traversal order."
+  (let ((previous (make-hash-table :test #'equal)))
+    (dolist (value (appkit-scroll-visible-property-values property))
+      (puthash value t previous))
+    (let ((check
+           (lambda (&rest _)
+             (let ((current (appkit-scroll-visible-property-values property)))
+               ;; `get-buffer-window-list' starts from the selected window.
+               ;; Merely switching frames must not request another render.
+               (unless (and (= (length current) (hash-table-count previous))
+                            (cl-every (lambda (value) (gethash value previous))
+                                      current))
+                 (clrhash previous)
+                 (dolist (value current)
+                   (puthash value t previous))
+                 (funcall function surface))))))
+      (appkit-scroll-observer-install
+       surface :start-function check :visibility-function check))))
 
 (provide 'appkit-scroll)
 
