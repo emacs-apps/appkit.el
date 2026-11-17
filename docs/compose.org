@@ -150,19 +150,24 @@ the protocol decides at capture whether its position means anything.
   type from an image header, then from the file name.
 - ~appkit-attachment-clipboard~ returns the clipboard's files, or its image
   written to a private file.
+- ~appkit-attachment-string~ is the visible text: a thumbnail for an image, then
+  kind, name and size.  A protocol that sends a file as another kind, such as
+  an image as a document, passes that kind.
 - ~appkit-attachment-insert~ puts one into the text; ~appkit-attachment-list~
   returns those of a string in order.
 
 The draft and a captured submission share the attachment object.  A client
 that sets ~remote~ after an upload has therefore told the next attempt as well.
+A user's change to an attachment, such as a new description, replaces the
+object with a revised copy, so undo brings the old one back.
 
 A file picked by the user stays the user's.  A private file written from bytes
-is deleted when its owner ends:
+belongs to an owner and is deleted when the owner ends:
 
-| Owner                     | Deleted                                     | Use                               |
-|---------------------------+---------------------------------------------+-----------------------------------|
-| the staging buffer        | when the buffer is killed, after its operation was cancelled | composers whose sends are buffer operations |
-| an App, passed as ~:owner~ | when the App stops                          | chats whose sends belong to the account |
+| Owner              | Deleted                                     | Use when                               |
+|--------------------+---------------------------------------------+----------------------------------------|
+| the staging buffer | on kill, after the buffer's operation stops | the send is an operation of the buffer |
+| an App (~:owner~)  | when the App stops                          | the account may finish the send later  |
 
 A private file is not deleted when its object leaves the text: undo can bring
 the object back, and a send already under way may still read the file.
