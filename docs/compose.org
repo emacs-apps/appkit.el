@@ -134,7 +134,7 @@ chat composer does the same for its input region.
 
 * Attachments
 
-An attachment is a local file a composer intends to send.  It is the payload
+An attachment is a file a composer intends to send.  It is the payload
 of an input object, so it is removed, moved and restored by editing the text;
 the protocol decides at capture whether its position means anything.
 
@@ -150,6 +150,8 @@ the protocol decides at capture whether its position means anything.
   type from an image header, then from the file name.
 - ~appkit-attachment-clipboard~ returns the clipboard's files, or its image
   written to a private file.
+- ~appkit-attachment-from-remote~ describes media a server draft already
+  stores; it has ~remote~ and no local file.
 - ~appkit-attachment-string~ is the visible text: a thumbnail for an image, then
   kind, name and size.  A protocol that sends a file as another kind, such as
   an image as a document, passes that kind.

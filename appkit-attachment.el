@@ -9,9 +9,10 @@
 
 ;;; Commentary:
 
-;; An attachment is a local file a composer intends to send: the file, the
+;; An attachment is a file a composer intends to send: the local file, the
 ;; name and media type it goes out under and, once uploaded, the value the
-;; server knows it by.
+;; server knows it by.  An attachment restored from a server draft may have
+;; only the server's value and no local file.
 ;;
 ;; A composer holds attachments as the payloads of input objects, so an
 ;; attachment is removed, moved and restored with ordinary editing commands.
@@ -35,11 +36,11 @@
 (cl-defstruct (appkit-attachment
                (:constructor appkit-attachment--create)
                (:copier nil))
-  "A local file staged for sending."
-  (file nil :read-only t :documentation "Absolute local file name.")
+  "A file staged for sending."
+  (file nil :read-only t :documentation "Absolute local file name, or nil.")
   (name nil :read-only t :documentation "File name it is sent under.")
   (media-type nil :read-only t :documentation "Internet media type.")
-  (size nil :read-only t :documentation "Size in bytes.")
+  (size nil :read-only t :documentation "Size in bytes, or nil.")
   (width nil :read-only t :documentation "Pixel width of an image, or nil.")
   (height nil :read-only t :documentation "Pixel height of an image, or nil.")
   (description nil :documentation "Alternative text, or nil.")
@@ -85,6 +86,16 @@ an image header, then to the type of NAME's extension, then to
        :size (file-attribute-size (file-attributes file))
        :width (car dimensions)
        :height (cdr dimensions)))))
+
+(cl-defun appkit-attachment-from-remote
+    (remote &key name media-type size width height)
+  "Return an attachment the server already stores as REMOTE, with no local file.
+NAME, MEDIA-TYPE, SIZE, WIDTH and HEIGHT describe it as far as they are known."
+  (appkit-attachment--create
+   :remote remote
+   :name (or name (format "%s" remote))
+   :media-type (or media-type "application/octet-stream")
+   :size size :width width :height height))
 
 (defvar-local appkit-attachment--private-files nil
   "Private attachment files that are deleted with the current buffer.")
@@ -138,10 +149,11 @@ backed by a private file of OWNER, as in `appkit-attachment-from-bytes'."
   "Return a one-line description of ATTACHMENT: kind, name and size.
 KIND, a symbol, names the kind the protocol sends it as; it defaults to
 `appkit-attachment-kind'."
-  (format "[%s] %s · %s"
-          (capitalize (symbol-name (or kind (appkit-attachment-kind attachment))))
-          (appkit-attachment-name attachment)
-          (file-size-human-readable (appkit-attachment-size attachment))))
+  (let ((size (appkit-attachment-size attachment)))
+    (format "[%s] %s%s"
+            (capitalize (symbol-name (or kind (appkit-attachment-kind attachment))))
+            (appkit-attachment-name attachment)
+            (if size (concat " · " (file-size-human-readable size)) ""))))
 
 (defun appkit-attachment-string (attachment &optional kind)
   "Return the visible text of ATTACHMENT in a composer.
@@ -149,8 +161,8 @@ An image shows a one-line thumbnail before its label.  KIND is as in
 `appkit-attachment-label'."
   (concat
    (when-let* (((eq (appkit-attachment-kind attachment) 'image))
-               (image (appkit-media-one-line-preview-image-from-file
-                       (appkit-attachment-file attachment))))
+               (file (appkit-attachment-file attachment))
+               (image (appkit-media-one-line-preview-image-from-file file)))
      (concat (appkit-media-one-line-image-display-string image "▧") " "))
    (appkit-attachment-label attachment kind)))
 
