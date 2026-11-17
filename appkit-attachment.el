@@ -1,0 +1,158 @@
+;;; appkit-attachment.el --- Local files staged for sending  -*- lexical-binding: t; -*-
+
+;; Copyright (C) 2026 0WD0
+
+;; Author: 0WD0 <me@0wd0.com>
+;; Maintainer: 0WD0 <me@0wd0.com>
+;; Keywords: lisp, extensions
+;; URL: https://github.com/emacs-apps/appkit.el
+
+;;; Commentary:
+
+;; An attachment is a local file a composer intends to send: the file, the
+;; name and media type it goes out under and, once uploaded, the value the
+;; server knows it by.
+;;
+;; A composer holds attachments as the payloads of input objects, so an
+;; attachment is removed, moved and restored with ordinary editing commands.
+;; The same attachment object stays shared between the draft and a captured
+;; submission, which is how an upload done once is remembered for a retry.
+;;
+;; A file picked by the user stays the user's.  A private copy written from
+;; bytes belongs to the buffer that staged it and is deleted with that buffer.
+
+;;; Code:
+
+(require 'cl-lib)
+(require 'mailcap)
+(require 'subr-x)
+(require 'appkit-input-object)
+(require 'appkit-media-image)
+(require 'appkit-media-resource)
+
+(cl-defstruct (appkit-attachment
+               (:constructor appkit-attachment--create)
+               (:copier nil))
+  "A local file staged for sending."
+  (file nil :read-only t :documentation "Absolute local file name.")
+  (name nil :read-only t :documentation "File name it is sent under.")
+  (media-type nil :read-only t :documentation "Internet media type.")
+  (size nil :read-only t :documentation "Size in bytes.")
+  (width nil :read-only t :documentation "Pixel width of an image, or nil.")
+  (height nil :read-only t :documentation "Pixel height of an image, or nil.")
+  (description nil :documentation "Alternative text, or nil.")
+  (remote nil :documentation "Client value naming the uploaded bytes, or nil.")
+  (options nil :documentation "Client property list."))
+
+(defun appkit-attachment-kind (attachment)
+  "Return `image', `video', `audio' or `file' for ATTACHMENT's media type."
+  (pcase (appkit-attachment-media-type attachment)
+    ((rx bos "image/") 'image)
+    ((rx bos "video/") 'video)
+    ((rx bos "audio/") 'audio)
+    (_ 'file)))
+
+;;;; Staging
+
+(cl-defun appkit-attachment-from-file (file &key name media-type)
+  "Return an attachment for the readable local FILE.
+
+NAME defaults to FILE's base name.  MEDIA-TYPE defaults to the type found in
+an image header, then to the type of NAME's extension, then to
+\"application/octet-stream\"."
+  (let* ((file (expand-file-name file))
+         (name (or name (file-name-nondirectory file))))
+    (unless (and (not (file-remote-p file))
+                 (appkit-media-readable-file-p file))
+      (user-error "Attachment is not a readable local file: %s" name))
+    (when (or (string-empty-p name) (string-match-p "[[:cntrl:]]" name))
+      (user-error "Attachment file name is invalid"))
+    (let* ((media-type
+            (or media-type
+                (appkit-media-image-mime-type file)
+                (mailcap-extension-to-mime
+                 (downcase (or (file-name-extension name) "")))
+                "application/octet-stream"))
+           (dimensions
+            (and (string-prefix-p "image/" media-type)
+                 (appkit-media--image-header-size file))))
+      (appkit-attachment--create
+       :file file
+       :name name
+       :media-type media-type
+       :size (file-attribute-size (file-attributes file))
+       :width (car dimensions)
+       :height (cdr dimensions)))))
+
+(defvar-local appkit-attachment--private-files nil
+  "Private attachment files that are deleted with the current buffer.")
+(put 'appkit-attachment--private-files 'permanent-local t)
+
+(defun appkit-attachment--delete-private-files ()
+  "Delete the private attachment files of the current buffer."
+  (dolist (file appkit-attachment--private-files)
+    (ignore-errors (delete-file file)))
+  (setq appkit-attachment--private-files nil))
+(put 'appkit-attachment--delete-private-files 'permanent-local-hook t)
+
+(cl-defun appkit-attachment-from-bytes (bytes suffix &key name media-type)
+  "Return an attachment for unibyte BYTES, written to a private file.
+
+The file name ends in SUFFIX.  The file belongs to the current buffer and is
+deleted when that buffer is killed, after any running operation of the buffer
+was cancelled.  NAME and MEDIA-TYPE are as in `appkit-attachment-from-file'."
+  (let ((file (make-temp-file "appkit-attachment-" nil suffix))
+        (coding-system-for-write 'no-conversion))
+    (push file appkit-attachment--private-files)
+    (add-hook 'kill-buffer-hook #'appkit-attachment--delete-private-files 90 t)
+    (write-region bytes nil file nil 'silent)
+    (appkit-attachment-from-file file :name name :media-type media-type)))
+
+(defun appkit-attachment-clipboard ()
+  "Return the clipboard as a list of attachments.
+
+Clipboard files stay the user's.  A clipboard image becomes one attachment
+backed by a private file of the current buffer."
+  (let ((source (appkit-media-clipboard-source)))
+    (if-let* ((files (plist-get source :files)))
+        (mapcar #'appkit-attachment-from-file files)
+      (let ((suffix (plist-get source :suffix)))
+        (list (appkit-attachment-from-bytes
+               (plist-get source :data) suffix
+               :name (concat "clipboard" suffix)
+               :media-type (plist-get source :mime-type)))))))
+
+;;;; Presentation
+
+(defun appkit-attachment-label (attachment)
+  "Return a one-line description of ATTACHMENT: kind, name and size."
+  (format "[%s] %s · %s"
+          (capitalize (symbol-name (appkit-attachment-kind attachment)))
+          (appkit-attachment-name attachment)
+          (file-size-human-readable (appkit-attachment-size attachment))))
+
+(defun appkit-attachment-string (attachment)
+  "Return the visible text of ATTACHMENT in a composer.
+An image shows a one-line thumbnail before its label."
+  (concat
+   (when-let* (((eq (appkit-attachment-kind attachment) 'image))
+               (image (appkit-media-one-line-preview-image-from-file
+                       (appkit-attachment-file attachment))))
+     (concat (appkit-media-one-line-image-display-string image "▧") " "))
+   (appkit-attachment-label attachment)))
+
+;;;; Input objects
+
+(defun appkit-attachment-insert (attachment)
+  "Insert ATTACHMENT at point as an input object."
+  (appkit-input-object-insert (appkit-attachment-string attachment) attachment))
+
+(defun appkit-attachment-list (string)
+  "Return the attachments among the input objects of STRING, in order."
+  (cl-loop for (payload . _) in (appkit-input-object-segments string)
+           when (appkit-attachment-p payload)
+           collect payload))
+
+(provide 'appkit-attachment)
+
+;;; appkit-attachment.el ends here

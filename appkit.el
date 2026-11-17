@@ -43,6 +43,7 @@
 (require 'appkit-compose)
 (require 'appkit-compose-edit)
 (require 'appkit-input-object)
+(require 'appkit-attachment)
 (require 'appkit-chat-compose)
 (require 'appkit-chat-history)
 (require 'appkit-chat-completion)
