@@ -92,15 +92,15 @@
 (ert-deftest appkit-chatbuf-string-helpers-preserve-and-inspect-properties ()
   (let ((text (copy-sequence "[file] a.txt")))
     (add-text-properties 0 (length text)
-                         (list appkit-chatbuf-input-object-property
+                         (list appkit-input-object-property
                                '(:kind attachment :path "/tmp/a.txt"))
                          text)
-    (should (appkit-chatbuf-string-has-objects-p text))
+    (should (appkit-input-object-in-string-p text))
     (should (equal "[file] a.txt"
                    (appkit-chatbuf-string-plain-text text)))
     (let ((copy (appkit-chatbuf-copy-string text)))
       (should-not (eq copy text))
-      (should (appkit-chatbuf-string-has-objects-p copy)))))
+      (should (appkit-input-object-in-string-p copy)))))
 
 (ert-deftest appkit-chatbuf-reset-state-reinitializes-history-and-markers ()
   (with-temp-buffer
@@ -130,11 +130,11 @@
     (appkit-chatbuf-init-state 8)
     (let ((text (copy-sequence "[file] a.txt")))
       (add-text-properties 0 (length text)
-                           (list appkit-chatbuf-input-object-property
+                           (list appkit-input-object-property
                                  '(:kind attachment :path "/tmp/a.txt"))
                            text)
       (appkit-chatbuf-input-state-set text)
-      (should (appkit-chatbuf-string-has-objects-p
+      (should (appkit-input-object-in-string-p
                (appkit-chatbuf-input-state)))
       (setq-local appkit-chatbuf--input-idx 3)
       (setq-local appkit-chatbuf--input-pending "pending")
@@ -148,9 +148,9 @@
       (setq-local appkit-chatbuf--input-pending "later")
       (let ((result (appkit-chatbuf-input-state-sync)))
         (should (eq t (plist-get result :changed-p)))
-        (should (appkit-chatbuf-string-has-objects-p
+        (should (appkit-input-object-in-string-p
                  (plist-get result :value)))
-        (should (appkit-chatbuf-string-has-objects-p
+        (should (appkit-input-object-in-string-p
                  (appkit-chatbuf-input-state)))
         (should-not appkit-chatbuf--input-idx)
         (should-not appkit-chatbuf--input-pending))
@@ -185,7 +185,7 @@
     (appkit-chatbuf-init-state 8)
     (appkit-chatbuf-input-state-set "file")
     (let ((rich (copy-sequence "file")))
-      (add-text-properties 0 4 '(appkit-chatbuf-input-object attachment) rich)
+      (add-text-properties 0 4 '(appkit-input-object attachment) rich)
       (appkit-chatbuf-input-state-set rich))
     (should (= 2 (appkit-chatbuf-composer-revision)))))
 
@@ -252,7 +252,7 @@
         (should (equal "Alice" (get-text-property (+ (point-min) input-offset) 'display)))
         (should (equal '(:kind mention :id "alice")
                        (get-text-property (+ (point-min) input-offset)
-                                          appkit-chatbuf-input-object-property)))))))
+                                          appkit-input-object-property)))))))
 
 (ert-deftest appkit-chatbuf-prompt-update-preserves-input-and-point-offset ()
   (with-temp-buffer
@@ -457,7 +457,7 @@
                                  :object '(:type file :path "/tmp/a.txt"))
     (goto-char (appkit-chatbuf-input-start-position))
     (should (equal '(:type file :path "/tmp/a.txt")
-                   (appkit-chatbuf-input-object-at-point)))
+                   (appkit-input-object-at)))
     (should (appkit-chatbuf-input-has-objects-p))
     (delete-char 1)
     (appkit-chatbuf-input-prune-broken-objects)
@@ -533,9 +533,7 @@
       (appkit-chatbuf-input-insert "@Alice" :object object)
       (appkit-chatbuf-input-insert "@Alice" :object object)
       (let* ((input (appkit-chatbuf-input-string))
-             (chunks
-              (appkit-chatbuf-split-by-text-property
-               input appkit-chatbuf-input-object-property)))
+             (chunks (appkit-input-object-split input)))
         (should (= 2 (length chunks)))
         (should (equal '("@Alice " "@Alice ")
                        (mapcar #'substring-no-properties chunks))))
@@ -544,7 +542,7 @@
       (should (equal "@Alice " (appkit-chatbuf-input-string)))
       (should (equal "@Alice " (appkit-chatbuf-input-state)))
       (should (equal object
-                     (appkit-chatbuf-input-object-at-point
+                     (appkit-input-object-at
                       (appkit-chatbuf-input-start-position)))))))
 
 (ert-deftest appkit-chatbuf-object-insertion-never-splits-existing-object ()
@@ -564,27 +562,26 @@
                    (appkit-chatbuf-input-string)))
     (should (= 3
                (length
-                (appkit-chatbuf-split-by-text-property
-                 (appkit-chatbuf-input-string)
-                 appkit-chatbuf-input-object-property))))))
+                (appkit-input-object-split
+                 (appkit-chatbuf-input-string)))))))
 
 (ert-deftest appkit-chatbuf-input-object-string-uses-canonical-boundaries ()
   (let* ((object '(:kind attachment :path "/tmp/a.png"))
-         (text (appkit-chatbuf-input-object-string "[image]" object)))
+         (text (appkit-input-object-string "[image]" object)))
     (should (equal "[image] " (substring-no-properties text)))
     (should (equal object
                    (get-text-property
-                    0 appkit-chatbuf-input-object-property text)))
+                    0 appkit-input-object-property text)))
     (should (symbolp
              (get-text-property
-              0 appkit-chatbuf-input-object-span-property text)))
+              0 appkit-input-object-span-property text)))
     (should (get-text-property
-             0 appkit-chatbuf-input-object-start-property text))
+             0 appkit-input-object-start-property text))
     (should (get-text-property
-             (1- (length text)) appkit-chatbuf-input-object-end-property text))
+             (1- (length text)) appkit-input-object-end-property text))
     (should (equal "[image]"
                    (get-text-property
-                    0 appkit-chatbuf-input-object-text-property text)))))
+                    0 appkit-input-object-text-property text)))))
 
 (ert-deftest appkit-chatbuf-prunes-object-after-interior-edit ()
   (with-temp-buffer
@@ -627,7 +624,7 @@
     (appkit-chatbuf-input-history-push "second")
     (let ((pending (copy-sequence "[file] a.txt")))
       (add-text-properties 0 (length pending)
-                           (list appkit-chatbuf-input-object-property
+                           (list appkit-input-object-property
                                  '(:kind attachment :path "/tmp/a.txt"))
                            pending)
       (let ((prev (appkit-chatbuf-input-history-prev-value pending)))
@@ -635,7 +632,7 @@
         (should (equal "second" (plist-get prev :value))))
       (let ((next (appkit-chatbuf-input-history-next-value)))
         (should (eq 'ok (plist-get next :status)))
-        (should (appkit-chatbuf-string-has-objects-p (plist-get next :value)))
+        (should (appkit-input-object-in-string-p (plist-get next :value)))
         (should-not appkit-chatbuf--input-idx)
         (should-not appkit-chatbuf--input-pending)))))
 
@@ -754,7 +751,7 @@
     (should-not (appkit-chatbuf-composer-idle-p))
     (appkit-chatbuf-aux-reset)
     (appkit-chatbuf-input-state-set
-     (appkit-chatbuf-input-object-string
+     (appkit-input-object-string
       "[image]" '(:kind image :path "/tmp/image.png")))
     (should-not (appkit-chatbuf-composer-idle-p))))
 

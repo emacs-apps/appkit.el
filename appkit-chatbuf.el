@@ -25,6 +25,7 @@
 (require 'appkit-transaction)
 (require 'appkit-ui)
 (require 'appkit-bindings)
+(require 'appkit-input-object)
 
 (declare-function evil-insert-state "evil-states" ())
 
@@ -66,11 +67,6 @@ This integration is optional.  When enabled, Appkit loads the external
   :type 'boolean
   :group 'appkit)
 
-(defface appkit-chatbuf-input-object
-  '((t :inherit shadow))
-  "Face used for structured input objects inserted into chatbuf input."
-  :group 'appkit)
-
 (defface appkit-chatbuf-aux-title
   '((t :inherit bold))
   "Face used for the title of an active composer context."
@@ -91,29 +87,6 @@ This integration is optional.  When enabled, Appkit loads the external
   "Face used for the composer context cancel action."
   :group 'appkit)
 
-(defconst appkit-chatbuf-input-object-property 'appkit-chatbuf-input-object
-  "Text property storing the semantic object represented in chatbuf input.")
-
-(defconst appkit-chatbuf-input-object-span-property
-  'appkit-chatbuf-input-object-span
-  "Text property identifying one structured input object occurrence.
-
-Unlike `appkit-chatbuf-input-object-property', this value is unique for every
-insertion.  Adjacent occurrences may carry the same semantic payload, so
-payload equality must not define their deletion or serialization boundary.")
-
-(defconst appkit-chatbuf-input-object-start-property 'appkit-chatbuf-input-object-start
-  "Text property marking the first character of a structured input object.")
-
-(defconst appkit-chatbuf-input-object-end-property 'appkit-chatbuf-input-object-end
-  "Text property marking the last character of a structured input object.")
-
-(defconst appkit-chatbuf-input-object-text-property 'appkit-chatbuf-input-object-text
-  "Text property storing the original visible text of an input object.
-
-This lets the shared repair pass reject an object whose interior was edited
-without relying on protocol-specific object payloads.")
-
 (defvar-local appkit-chatbuf-owns-wrap-prefix-p nil
   "Non-nil when the current Appkit chat renderer owns continuation layout.
 
@@ -131,13 +104,6 @@ automatic `wrap-prefix' producer such as `visual-wrap-prefix-mode'.")
 (defun appkit-chatbuf-string-plain-text (value)
   "Return VALUE without text properties, or an empty string."
   (substring-no-properties (or value "")))
-
-(defun appkit-chatbuf-string-has-objects-p (value)
-  "Return non-nil when VALUE contains structured input objects."
-  (and (stringp value)
-       (text-property-not-all 0 (length value)
-                              appkit-chatbuf-input-object-property nil
-                              value)))
 
 (defun appkit-chatbuf--advance-composer-revision ()
   "Advance and return the current composer state revision."
@@ -801,128 +767,13 @@ SYNC-FUNCTION when non-nil."
         (when (functionp sync-function)
           (funcall sync-function))))))
 
-(defun appkit-chatbuf--next-input-object-start (position object limit)
-  "Return the next object-start sentinel after POSITION, or LIMIT.
-
-OBJECT is the optional string accepted by text-property functions; nil means
-the current buffer."
-  (let ((cursor position)
-        found)
-    (while (and (< cursor limit) (not found))
-      (setq cursor
-            (or (next-single-property-change
-                 cursor appkit-chatbuf-input-object-start-property object limit)
-                limit))
-      (when (and (< cursor limit)
-                 (get-text-property
-                  cursor appkit-chatbuf-input-object-start-property object))
-        (setq found cursor)))
-    (or found limit)))
-
-(defun appkit-chatbuf-next-input-object-change
-    (position &optional object limit)
-  "Return the next structured-object boundary after POSITION.
-
-OBJECT is an optional string; nil means the current buffer.  LIMIT defaults to
-the end of OBJECT or the current buffer.  Boundaries follow the per-occurrence
-span id, while payload changes and start sentinels keep older input strings
-without span ids readable."
-  (let* ((finish (or limit (if (stringp object) (length object) (point-max))))
-         (span-change
-          (or (next-single-property-change
-               position appkit-chatbuf-input-object-span-property object finish)
-              finish))
-         (payload-change
-          (or (next-single-property-change
-               position appkit-chatbuf-input-object-property object finish)
-              finish))
-         (next-start
-          (appkit-chatbuf--next-input-object-start position object finish)))
-    (min span-change payload-change next-start)))
-
-(defun appkit-chatbuf-split-by-text-property (string property)
-  "Split STRING by changes of text PROPERTY.
-
-Mirrors `telega--split-by-text-prop' (used by telega-chatbuf input→IMC).
-For `appkit-chatbuf-input-object-property', occurrence spans and legacy start
-sentinels keep equal adjacent payloads as separate objects."
-  (let ((finish (length string))
-        (start 0)
-        (pos 0)
-        result)
-    (while (< pos finish)
-      (setq pos
-            (if (eq property appkit-chatbuf-input-object-property)
-                (appkit-chatbuf-next-input-object-change pos string finish)
-              (or (next-single-property-change pos property string finish)
-                  finish)))
-      (push (substring string start pos) result)
-      (setq start pos))
-    (nreverse result)))
-
-(cl-defun appkit-chatbuf-input-object-string (content object &key properties)
-  "Return CONTENT encoded as one structured composer OBJECT string.
-
-The returned string includes the trailing boundary spacer used by
-`appkit-chatbuf-input-insert'.  PROPERTIES are additional text properties for
-the complete object span.  This pure constructor lets clients serialize and
-reorder objects without reimplementing Appkit's boundary contract."
-  (unless (stringp content)
-    (user-error "Appkit chat buffer: input content must be a string"))
-  (when (or (null object) (string-empty-p content))
-    (user-error "Appkit chat buffer: structured input objects need content and payload"))
-  (dolist (property (list appkit-chatbuf-input-object-property
-                          appkit-chatbuf-input-object-span-property
-                          appkit-chatbuf-input-object-text-property
-                          appkit-chatbuf-input-object-start-property
-                          appkit-chatbuf-input-object-end-property))
-    (when (plist-member properties property)
-      (user-error "Appkit chat buffer: %S is a reserved object property" property)))
-  (let* ((text (concat content " "))
-         (span-id (make-symbol "appkit-chatbuf-input-object-span"))
-         (body-end (1- (length text))))
-    (add-text-properties
-     0 (length text)
-     (append
-      (list 'face 'appkit-chatbuf-input-object)
-      properties
-      (list appkit-chatbuf-input-object-property object
-            appkit-chatbuf-input-object-span-property span-id
-            appkit-chatbuf-input-object-text-property
-            (substring-no-properties content)
-            'cursor-intangible t))
-     text)
-    (add-text-properties
-     0 1 (list appkit-chatbuf-input-object-start-property t) text)
-    (add-text-properties
-     body-end (length text)
-     (list appkit-chatbuf-input-object-end-property t
-           'rear-nonsticky t
-           'cursor-intangible nil)
-     text)
-    text))
-
 (cl-defun appkit-chatbuf-input-insert (content &key object properties)
   "Insert CONTENT into the current input region.
 
-CONTENT must be a string.  When OBJECT is non-nil, tag the inserted text as a
-structured input object using `appkit-chatbuf-input-object-property'.  Extra
-PROPERTIES are appended to the inserted text properties.
-
-Attachment layout follows telega's `telega-chatbuf-input-insert':
-
-1. If point is inside an existing object, move to its trailing boundary first;
-   point exactly at its start remains before it.
-2. Object body carries the object property (+ optional face).
-3. First char gets `appkit-chatbuf-input-object-start-property' (telega
-   `attach-open-bracket').
-4. A trailing space after the body carries
-   `appkit-chatbuf-input-object-end-property' and `rear-nonsticky t'
-   (telega `attach-close-bracket' + `rear-nonsticky t' on the spacer).
-
-The trailing spacer is what keeps following typed text (e.g. Chinese after an
-image) from inheriting the object property — default Emacs rear-stickiness
-would otherwise glue it into the attachment."
+CONTENT must be a string.  When OBJECT is non-nil, insert CONTENT as one input
+object carrying that payload (see `appkit-input-object-string'); point first
+leaves the interior of an existing object.  Extra PROPERTIES are added to the
+inserted text."
   (unless (stringp content)
     (user-error "Appkit chat buffer: input content must be a string"))
   (when (and object (string-empty-p content))
@@ -932,101 +783,28 @@ would otherwise glue it into the attachment."
   (when-let* ((input-start (appkit-chatbuf-input-start-position)))
     (when (< (point) input-start)
       (goto-char (point-max))))
-  ;; Never split an atomic object by inserting into its body or end sentinel.
-  ;; At its exact start, point represents the boundary before the object and
-  ;; insertion there remains meaningful.
   (when (and object
              (appkit-chatbuf-input-start-position)
-             (>= (point) (appkit-chatbuf-input-start-position))
-             (appkit-chatbuf-input-object-at-point (point)))
-    (when-let* ((bounds (appkit-chatbuf-input-object-bounds-at-point (point))))
-      (unless (= (point) (car bounds))
-        (goto-char (cdr bounds)))))
+             (>= (point) (appkit-chatbuf-input-start-position)))
+    (appkit-input-object-leave))
   (let ((start (point)))
     (if (not object)
-      (let ((start (point)))
-        (insert content)
-        (when (and properties (< start (point)))
-          (add-text-properties start (point) properties)))
-    ;; Structured object (telega `telega-chatbuf-input-insert' pattern).
-    ;;
-    ;; Inhibit modification hooks while the object is half-built: after-change
-    ;; prune would otherwise see start-without-end and delete the body (image
-    ;; labels with `display' properties hit this immediately).  telega applies
-    ;; open/close brackets before post-command validation runs.
-    (let ((inhibit-modification-hooks t))
-      (insert (appkit-chatbuf-input-object-string
-               content object
-               :properties properties))))
+        (progn
+          (insert content)
+          (when (and properties (< start (point)))
+            (add-text-properties start (point) properties)))
+      ;; The canonical input is synchronized explicitly below.
+      (let ((inhibit-modification-hooks t))
+        (insert (appkit-input-object-string
+                 content object :properties properties))))
     (appkit-media-inline-mount start (point)))
   (unless (appkit-chatbuf-rendering-p)
     (appkit-chatbuf-input-state-sync)))
 
-(defun appkit-chatbuf-input-object-at-point (&optional position)
-  "Return structured input object at POSITION or point, or nil."
-  (get-text-property (or position (point)) appkit-chatbuf-input-object-property))
-
 (defun appkit-chatbuf-input-has-objects-p ()
   "Return non-nil when current input contains structured objects."
   (when-let* ((bounds (appkit-chatbuf-input-region-bounds)))
-    (text-property-not-all (car bounds) (cdr bounds)
-                           appkit-chatbuf-input-object-property nil)))
-
-(defun appkit-chatbuf--input-object-region-start (position)
-  "Return start position of object region containing POSITION, or nil."
-  (when (appkit-chatbuf-input-object-at-point position)
-    (let* ((lower (or (appkit-chatbuf-input-start-position) (point-min)))
-           (span-id
-            (get-text-property
-             position appkit-chatbuf-input-object-span-property)))
-      (if span-id
-          (or (previous-single-property-change
-               (min (point-max) (1+ position))
-               appkit-chatbuf-input-object-span-property nil lower)
-              lower)
-        ;; Compatibility for strings created before occurrence ids existed.
-        (let ((cursor (min (point-max) (1+ position)))
-              found)
-          (when (get-text-property
-                 position appkit-chatbuf-input-object-start-property)
-            (setq found position))
-          (while (and (> cursor lower) (not found))
-            (setq cursor
-                  (or (previous-single-property-change
-                       cursor appkit-chatbuf-input-object-start-property
-                       nil lower)
-                      lower))
-            (when (get-text-property
-                   cursor appkit-chatbuf-input-object-start-property)
-              (setq found cursor)))
-          (or found
-              (previous-single-property-change
-               (min (point-max) (1+ position))
-               appkit-chatbuf-input-object-property nil lower)
-              lower))))))
-
-(defun appkit-chatbuf-input-object-bounds-at-point (&optional position)
-  "Return bounds of structured input object at POSITION or point, or nil."
-  (let ((pos (or position (point))))
-    (when (appkit-chatbuf-input-object-at-point pos)
-      (let* ((start (appkit-chatbuf--input-object-region-start pos))
-             (end (appkit-chatbuf-next-input-object-change
-                   pos nil (point-max))))
-        (cons start end)))))
-
-(defun appkit-chatbuf--delete-region-expanding-input-objects (beg end)
-  "Delete BEG through END, expanding partial structured-object edges."
-  (let ((expanded-beg beg)
-        (expanded-end end))
-    (when (< expanded-beg expanded-end)
-      (when-let* ((object-bounds
-                   (appkit-chatbuf-input-object-bounds-at-point expanded-beg)))
-        (setq expanded-beg (car object-bounds)))
-      (when-let* ((object-bounds
-                   (appkit-chatbuf-input-object-bounds-at-point
-                    (1- expanded-end))))
-        (setq expanded-end (cdr object-bounds))))
-    (delete-region expanded-beg expanded-end)))
+    (appkit-input-object-in-region-p (car bounds) (cdr bounds))))
 
 (defun appkit-chatbuf-input-backward-delete (n)
   "Delete N composer units backward, treating each input object atomically.
@@ -1043,17 +821,13 @@ Outside the active composer this behaves like
    (t
     (unwind-protect
         (if (use-region-p)
-            (appkit-chatbuf--delete-region-expanding-input-objects
-             (region-beginning) (region-end))
+            (appkit-input-object-delete-region (region-beginning) (region-end))
           (dotimes (_ n)
             (let ((input-start (appkit-chatbuf-input-start-position)))
               (when (or (not input-start) (<= (point) input-start))
                 (user-error "Beginning of composer input"))
-              (if-let* ((object-bounds
-                         (appkit-chatbuf-input-object-bounds-at-point
-                          (1- (point)))))
-                  (delete-region (car object-bounds) (cdr object-bounds))
-                (backward-delete-char-untabify 1)))))
+              (or (appkit-input-object-delete-before)
+                  (backward-delete-char-untabify 1)))))
       (unless (appkit-chatbuf-rendering-p)
         (appkit-chatbuf-input-state-sync))))))
 
@@ -1071,49 +845,19 @@ negative N delegates to `appkit-chatbuf-input-backward-delete'."
    (t
     (unwind-protect
         (if (use-region-p)
-            (appkit-chatbuf--delete-region-expanding-input-objects
-             (region-beginning) (region-end))
+            (appkit-input-object-delete-region (region-beginning) (region-end))
           (dotimes (_ n)
             (when (>= (point) (point-max))
               (user-error "End of composer input"))
-            (if-let* ((object-bounds
-                       (appkit-chatbuf-input-object-bounds-at-point (point))))
-                (delete-region (car object-bounds) (cdr object-bounds))
-              (delete-char 1))))
+            (or (appkit-input-object-delete-after)
+                (delete-char 1))))
       (unless (appkit-chatbuf-rendering-p)
         (appkit-chatbuf-input-state-sync))))))
 
 (defun appkit-chatbuf-input-prune-broken-objects ()
-  "Delete structured input objects whose boundary markers became invalid."
+  "Delete the input objects of the composer that are no longer intact."
   (when-let* ((bounds (appkit-chatbuf-input-region-bounds)))
-    (let ((pos (car bounds))
-          (limit (cdr bounds))
-          (inhibit-read-only t))
-      (while (< pos limit)
-        (let ((object (get-text-property pos appkit-chatbuf-input-object-property)))
-          (if object
-              (let* ((start (or (appkit-chatbuf--input-object-region-start pos) pos))
-                     (end (appkit-chatbuf-next-input-object-change pos nil limit))
-                     (valid-start (get-text-property start
-                                                     appkit-chatbuf-input-object-start-property))
-                     (valid-end (get-text-property (1- end)
-                                                   appkit-chatbuf-input-object-end-property))
-                     (expected-text
-                      (get-text-property
-                       start appkit-chatbuf-input-object-text-property))
-                     (actual-text
-                      (and valid-end
-                           (buffer-substring-no-properties start (1- end)))))
-                (if (and valid-start
-                         valid-end
-                         (or (not (stringp expected-text))
-                             (equal expected-text actual-text)))
-                    (setq pos end)
-                  (delete-region start end)
-                  (setq limit (point-max))
-                  (setq pos start)))
-            (setq pos (appkit-chatbuf-next-input-object-change
-                       pos nil limit))))))))
+    (appkit-input-object-prune (car bounds) (cdr bounds))))
 
 (defun appkit-chatbuf-aux-set (aux-plist)
   "Replace current aux state with AUX-PLIST and return it."
@@ -1211,7 +955,7 @@ Whitespace-only text is idle.  Shared aux state and structured input objects
 remain active even when their plain visible text would otherwise look empty."
   (let ((input (appkit-chatbuf-input-state)))
     (and (not (appkit-chatbuf-aux-active-p))
-         (not (appkit-chatbuf-string-has-objects-p input))
+         (not (appkit-input-object-in-string-p input))
          (string-empty-p
           (string-trim
            (appkit-chatbuf-string-plain-text input))))))
@@ -1242,13 +986,9 @@ stored yet because history semantics for mixed object/text entries are not
 finalized.  When INPUT is non-nil, object detection uses INPUT's text
 properties instead of inspecting the live buffer contents."
   (let* ((value (or input (appkit-chatbuf-input-string)))
-         (has-objects (and value
-                           (if input
-                               (text-property-not-all
-                                0 (length value)
-                                appkit-chatbuf-input-object-property nil
-                                value)
-                             (appkit-chatbuf-input-has-objects-p)))))
+         (has-objects (if input
+                          (appkit-input-object-in-string-p value)
+                        (appkit-chatbuf-input-has-objects-p))))
     (unless (or (null value)
                 has-objects
                 (string-empty-p (string-trim-right (substring-no-properties value)))

@@ -193,7 +193,7 @@
       (funcall exit "@徐天天" 'finished)
       (goto-char (appkit-chatbuf-input-start-position))
       (should (equal '((user-id . "1356835185"))
-                     (appkit-chatbuf-input-object-at-point))))))
+                     (appkit-input-object-at))))))
 
 (ert-deftest appkit-chat-completion-dispatch-stops-after-handler ()
   (with-temp-buffer

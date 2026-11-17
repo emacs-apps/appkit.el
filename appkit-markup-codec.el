@@ -14,7 +14,7 @@
 (require 'seq)
 (require 'subr-x)
 (require 'appkit-markup)
-(require 'appkit-chatbuf)
+(require 'appkit-input-object)
 
 (define-error 'appkit-markup-codec-error "Invalid Appkit markup codec operation")
 (define-error 'appkit-markup-object-rejected
@@ -181,30 +181,30 @@ PARSE and PRINT are required synchronous functions."
 
 (defun appkit-markup-codec--object-end (source start)
   "Return the structured-object end after START in SOURCE."
-  (appkit-chatbuf-next-input-object-change start source (length source)))
+  (appkit-input-object-next-change start source (length source)))
 
 (defun appkit-markup-codec--validate-object-run (source start end)
   "Return one validated occurrence from SOURCE START..END."
   (let* ((payload (get-text-property
-                   start appkit-chatbuf-input-object-property source))
+                   start appkit-input-object-property source))
          (span (get-text-property
-                start appkit-chatbuf-input-object-span-property source))
+                start appkit-input-object-span-property source))
          (stored (get-text-property
-                  start appkit-chatbuf-input-object-text-property source))
+                  start appkit-input-object-text-property source))
          (body-end (1- end)))
     (unless (and payload span (stringp stored)
                  (< start end)
                  (get-text-property
-                  start appkit-chatbuf-input-object-start-property source)
+                  start appkit-input-object-start-property source)
                  (get-text-property
-                  body-end appkit-chatbuf-input-object-end-property source)
+                  body-end appkit-input-object-end-property source)
                  (= (aref source body-end) ?\s)
                  (equal stored (substring-no-properties source start body-end))
                  (not (text-property-not-all
-                       start end appkit-chatbuf-input-object-span-property span
+                       start end appkit-input-object-span-property span
                        source))
                  (not (text-property-not-all
-                       start end appkit-chatbuf-input-object-property payload
+                       start end appkit-input-object-property payload
                        source)))
       (signal 'appkit-markup-codec-error '(invalid-object-span)))
     (appkit-markup-object-occurrence--create
@@ -272,7 +272,7 @@ PARSE and PRINT are required synchronous functions."
       (while (< position finish)
         (if-let* ((payload
                    (get-text-property
-                    position appkit-chatbuf-input-object-property source)))
+                    position appkit-input-object-property source)))
             (let* ((end (appkit-markup-codec--object-end source position))
                    (occurrence
                     (appkit-markup-codec--validate-object-run
@@ -310,7 +310,7 @@ PARSE and PRINT are required synchronous functions."
               (setq position end))
           (let ((next
                  (or (next-single-property-change
-                      position appkit-chatbuf-input-object-property source finish)
+                      position appkit-input-object-property source finish)
                      finish)))
             (emit-range position next)
             (setq position next)))))

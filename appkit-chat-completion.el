@@ -94,7 +94,7 @@ appkit composer input.  A closing delimiter such as the final colon in
                (char (char-after char-position)))
           (cond
            ((get-text-property char-position
-                               appkit-chatbuf-input-object-property)
+                               appkit-input-object-property)
             (setq position input-start))
            ((memq char triggers)
             (setq found char-position)
@@ -134,7 +134,7 @@ object, and start at a normal token boundary."
        (while (and (not start) (>= position input-start))
          (cond
           ((get-text-property position
-                              appkit-chatbuf-input-object-property)
+                              appkit-input-object-property)
            (setq position (1- input-start)))
           ((eq (char-after position) delimiter)
            (setq start position))

@@ -29,16 +29,10 @@ outside the composer, so message keys never reach typed input.
 
 ** Structured input objects
 
-Mentions, custom emoji and attachments are /structured input objects/: text in
-the composer carrying an opaque payload, a unique occurrence identity, the
-original visible text and boundary sentinels.  Build one with
-~appkit-chatbuf-input-object-string~ or insert it with
-~appkit-chatbuf-input-insert~ and ~:object~.
-
-Equal adjacent payloads stay separate occurrences.  Deletion removes whole
-occurrences, and a repair pass removes any occurrence whose sentinels or
-interior were damaged.  Shared input history skips entries that contain
-objects.
+Mentions, custom emoji and attachments in the composer are input objects (see
+[[file:compose.org::*Input objects][compose]]).  ~appkit-chatbuf-input-insert~ with ~:object~ inserts one, and the
+composer removes damaged occurrences after each change.  Shared input history
+skips entries that contain objects.
 
 ** Composer context
 

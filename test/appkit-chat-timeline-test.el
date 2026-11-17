@@ -486,7 +486,7 @@
             'png t))
           (attachment '(:kind image :file "/draft/image.png"))
           (draft (concat "unsent "
-                         (appkit-chatbuf-input-object-string "image" attachment)
+                         (appkit-input-object-string "image" attachment)
                          " text"))
           (rows (list (appkit-chat-timeline-test--row 'a "one")
                       (appkit-chat-timeline-test--row 'b "two"))))

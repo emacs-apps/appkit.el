@@ -218,8 +218,8 @@
 (ert-deftest appkit-markup-structured-objects-remain-distinct-occurrences ()
   (let* ((payload (list :kind 'mention :id "7"))
          (source
-          (concat (appkit-chatbuf-input-object-string "@Ada" payload)
-                  (appkit-chatbuf-input-object-string "@Ada" payload)))
+          (concat (appkit-input-object-string "@Ada" payload)
+                  (appkit-input-object-string "@Ada" payload)))
          (result (appkit-markup-parse 'markdown source))
          (paragraph
           (car (appkit-markup-document-blocks
@@ -233,7 +233,7 @@
 
 (ert-deftest appkit-markup-side-channel-removes-whole-object-occurrence ()
   (let* ((payload (list :kind 'attachment :id "9"))
-         (source (appkit-chatbuf-input-object-string "file" payload))
+         (source (appkit-input-object-string "file" payload))
          (result
           (appkit-markup-parse
            'markdown source
@@ -250,7 +250,7 @@
 
 (ert-deftest appkit-markup-object-printer-restores-provider-source ()
   (let* ((payload (list :kind 'mention :wire "@**Ada|7**"))
-         (source (appkit-chatbuf-input-object-string "@Ada" payload))
+         (source (appkit-input-object-string "@Ada" payload))
          (document
           (appkit-markup-parse-result-document
            (appkit-markup-parse 'markdown source)))

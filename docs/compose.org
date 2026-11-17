@@ -12,6 +12,7 @@ A compose session attaches to a client's own editing buffer and gives it:
 | Module                  | Use                                                    |
 |-------------------------+--------------------------------------------------------|
 | ~appkit-compose~        | the session, attached to any client major mode         |
+| ~appkit-input-object~   | payload-carrying units inside editable text            |
 | ~appkit-compose-edit~   | a temporary native-mode child editor for one string    |
 | ~appkit-chat-compose~   | the multi-part chat composer for post threads          |
 | ~appkit-markup-compose~ | codec selection and markup capture; see [[file:markup.org][markup]]         |
@@ -107,6 +108,28 @@ A submission is a frozen operation that ends with an outcome:
 
 Status fields are plists with ~:label~, optional ~:value~, ~:face~ and an Appkit UI
 ~:action~; ~appkit-compose-status-fields-string~ renders them on one line.
+
+* Input objects
+
+An input object is a run of editable text that carries an opaque payload and
+is edited as one unit: a mention, a custom emoji, an attachment.  Each
+occurrence has its own identity, so equal payloads side by side stay separate.
+It remembers its visible text and ends in a boundary space that keeps text
+typed after it ordinary.
+
+| Function                             | Use                                           |
+|--------------------------------------+-----------------------------------------------|
+| ~appkit-input-object-string~         | build one occurrence as a string              |
+| ~appkit-input-object-insert~         | insert one at point, never inside another     |
+| ~appkit-input-object-at~, ~-bounds~  | payload and extent at a position              |
+| ~appkit-input-object-segments~       | the runs of a string: ~(PAYLOAD START . END)~ |
+| ~appkit-input-object-delete-region~  | delete, widened to whole objects              |
+| ~appkit-input-object-prune~          | remove occurrences that are no longer intact  |
+
+~appkit-input-object-mode~ keeps the objects of any buffer whole: after each
+command it removes an object whose boundary or text was edited, so deleting
+into an object deletes all of it, and point does not rest inside one.  The
+chat composer does the same for its input region.
 
 * Child editor
 
