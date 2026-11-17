@@ -19,13 +19,15 @@
 ;; submission, which is how an upload done once is remembered for a retry.
 ;;
 ;; A file picked by the user stays the user's.  A private copy written from
-;; bytes belongs to the buffer that staged it and is deleted with that buffer.
+;; bytes is deleted when its owner ends: the buffer that staged it, or the App
+;; or Surface the composer names when its sends outlive the buffer.
 
 ;;; Code:
 
 (require 'cl-lib)
 (require 'mailcap)
 (require 'subr-x)
+(require 'appkit-core)
 (require 'appkit-input-object)
 (require 'appkit-media-image)
 (require 'appkit-media-resource)
@@ -90,29 +92,36 @@ an image header, then to the type of NAME's extension, then to
 
 (defun appkit-attachment--delete-private-files ()
   "Delete the private attachment files of the current buffer."
-  (dolist (file appkit-attachment--private-files)
-    (ignore-errors (delete-file file)))
+  (mapc #'appkit-attachment--delete-file appkit-attachment--private-files)
   (setq appkit-attachment--private-files nil))
 (put 'appkit-attachment--delete-private-files 'permanent-local-hook t)
 
-(cl-defun appkit-attachment-from-bytes (bytes suffix &key name media-type)
+(defun appkit-attachment--delete-file (file)
+  "Delete the private attachment FILE."
+  (ignore-errors (delete-file file)))
+
+(cl-defun appkit-attachment-from-bytes (bytes suffix &key name media-type owner)
   "Return an attachment for unibyte BYTES, written to a private file.
 
-The file name ends in SUFFIX.  The file belongs to the current buffer and is
-deleted when that buffer is killed, after any running operation of the buffer
-was cancelled.  NAME and MEDIA-TYPE are as in `appkit-attachment-from-file'."
+The file name ends in SUFFIX.  The file is deleted when OWNER, an App or
+Surface, stops.  Without OWNER it belongs to the current buffer and is deleted
+when that buffer is killed, after any running operation of the buffer was
+cancelled.  NAME and MEDIA-TYPE are as in `appkit-attachment-from-file'."
   (let ((file (make-temp-file "appkit-attachment-" nil suffix))
         (coding-system-for-write 'no-conversion))
-    (push file appkit-attachment--private-files)
-    (add-hook 'kill-buffer-hook #'appkit-attachment--delete-private-files 90 t)
+    (if owner
+        (appkit-register-handle owner 'appkit-attachment file
+                                #'appkit-attachment--delete-file)
+      (push file appkit-attachment--private-files)
+      (add-hook 'kill-buffer-hook #'appkit-attachment--delete-private-files 90 t))
     (write-region bytes nil file nil 'silent)
     (appkit-attachment-from-file file :name name :media-type media-type)))
 
-(defun appkit-attachment-clipboard ()
+(cl-defun appkit-attachment-clipboard (&key owner)
   "Return the clipboard as a list of attachments.
 
 Clipboard files stay the user's.  A clipboard image becomes one attachment
-backed by a private file of the current buffer."
+backed by a private file of OWNER, as in `appkit-attachment-from-bytes'."
   (let ((source (appkit-media-clipboard-source)))
     (if-let* ((files (plist-get source :files)))
         (mapcar #'appkit-attachment-from-file files)
@@ -120,7 +129,8 @@ backed by a private file of the current buffer."
         (list (appkit-attachment-from-bytes
                (plist-get source :data) suffix
                :name (concat "clipboard" suffix)
-               :media-type (plist-get source :mime-type)))))))
+               :media-type (plist-get source :mime-type)
+               :owner owner))))))
 
 ;;;; Presentation
 

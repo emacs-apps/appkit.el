@@ -157,9 +157,15 @@ The draft and a captured submission share the attachment object.  A client
 that sets ~remote~ after an upload has therefore told the next attempt as well.
 
 A file picked by the user stays the user's.  A private file written from bytes
-belongs to the buffer that staged it and is deleted when the buffer is killed,
-after the buffer's operation was cancelled.  A composer whose sends outlive its
-buffer, such as a chat room, keeps private files under its own owner instead.
+is deleted when its owner ends:
+
+| Owner                     | Deleted                                     | Use                               |
+|---------------------------+---------------------------------------------+-----------------------------------|
+| the staging buffer        | when the buffer is killed, after its operation was cancelled | composers whose sends are buffer operations |
+| an App, passed as ~:owner~ | when the App stops                          | chats whose sends belong to the account |
+
+A private file is not deleted when its object leaves the text: undo can bring
+the object back, and a send already under way may still read the file.
 
 * Child editor
 
