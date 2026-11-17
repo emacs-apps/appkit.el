@@ -1,22 +1,23 @@
 #+title: Appkit compose
 #+options: toc:2 num:nil
 
-Appkit has no Draft model.  It gives a client's own editing buffer three small
-guarantees: a semantic generation that tells edits from generated chrome, an
-immutable capture of what was being edited, and one fenced asynchronous
-operation (such as a send) at a time.
+A compose session attaches to a client's own editing buffer and gives it:
 
-| Module                  | Use                                                        |
-|-------------------------+------------------------------------------------------------|
-| ~appkit-compose~        | the generic session, attached to any client major mode     |
-| ~appkit-compose-edit~   | a temporary native-mode child editor for one string        |
-| ~appkit-chat-compose~   | the multi-part chat composer for post threads              |
-| ~appkit-markup-compose~ | codec selection and markup capture; see [[file:markup.org][markup]]             |
+- a semantic generation that tells edits from generated chrome;
+- an immutable capture of the document;
+- one asynchronous operation at a time, with callbacks that stop when it ends;
+- the lifecycle of a submission: frozen while it runs, then accepted, rejected
+  or unknown.
 
-Appkit owns generations, captures, operation fencing, cancellation requests and
-status presentation.  The client owns document meaning and validation, drafts
-and persistence, autosave and close policy, attachments, transport, and every
-outcome: accepted, rejected, unknown, saved or cancelled.
+| Module                  | Use                                                    |
+|-------------------------+--------------------------------------------------------|
+| ~appkit-compose~        | the session, attached to any client major mode         |
+| ~appkit-compose-edit~   | a temporary native-mode child editor for one string    |
+| ~appkit-chat-compose~   | the multi-part chat composer for post threads          |
+| ~appkit-markup-compose~ | codec selection and markup capture; see [[file:markup.org][markup]]         |
+
+The client owns the document's meaning and validation, drafts and persistence,
+attachments, transport, and what closing the buffer does.
 
 * Session
 
@@ -24,53 +25,88 @@ outcome: accepted, rejected, unknown, saved or cancelled.
 (appkit-compose-setup
  :snapshot-function #'example--snapshot          ; returns an owned client value
  :source-bounds-function #'example--source-bounds ; optional editable region
- :state-change-function #'example--state-changed  ; optional presentation hook
- :generation 0)
+ :state-change-function #'example--state-changed) ; optional presentation hook
 #+end_src
 
-Setup does not change the major mode.  ~appkit-compose-session-mode~ installs the
-change and kill hooks.  Disabling it or killing the buffer cancels the active
-operation.
+Setup does not change the major mode.  Killing the buffer or disabling
+~appkit-compose-session-mode~ cancels the active operation.
 
-- An edit overlapping the source bounds advances ~appkit-compose-generation~
-  once.  A semantic change outside the text, such as choosing an attachment or
-  audience, calls ~appkit-compose-touch~ once.
-- Generated chrome is written inside ~appkit-compose-without-tracking~.  That
-  only suppresses generation changes; it does not make a real edit invisible.
-- ~appkit-compose-reset~ loads another document: it cancels the active operation,
-  replaces the generation and clears the modified flag.
-
-~appkit-compose-capture~ returns ~(:generation N :value VALUE)~.  An operation
-uses that capture as its only input; it never rebuilds its payload from the
-live buffer after starting.  Appkit does not copy or inspect the value, so the
-snapshot function must return owned data.
+- An edit inside the source bounds advances the generation once.  A semantic
+  change outside the text, such as choosing an audience, calls
+  ~appkit-compose-touch~.
+- Generated chrome is written inside ~appkit-compose-without-tracking~.
+- ~appkit-compose-capture~ returns ~(:generation N :value VALUE)~.  An operation
+  works from that capture and does not read the live buffer again.
+- ~appkit-compose-reset~ loads another document: it cancels the active
+  operation and forgets the previous outcome.
 
 * Operations
 
+An operation is an object that knows its buffer.  Every function that takes
+one may be called from any buffer and does nothing once the operation has been
+retired.
+
 #+begin_src emacs-lisp
-(let ((owner (appkit-compose-operation-begin
-              'submitting
-              :generation (plist-get capture :generation)
-              :label "Sending" :progress 0.0
-              :cancel-function cancel)))
-  ...
-  (appkit-compose-operation-update owner :progress 0.5)
-  ...
-  (appkit-compose-operation-finish owner))
+(let ((operation (appkit-compose-operation-begin
+                  'saving :label "Saving" :freeze t)))
+  (example-save
+   (plist-get capture :value)
+   (appkit-compose-operation-callback
+    operation
+    (lambda (result)                    ; runs in the compose buffer
+      (example--remember result)
+      (appkit-compose-operation-finish operation)))))
 #+end_src
 
-- Only one operation may be active; beginning another is a user error.
-- Only the exact owner can update or finish it.  A stale owner is ignored.
-- ~appkit-compose-cancel-operation~ records a request and calls the cancel
-  handle or function once.  The operation stays current until the client
-  settles it and calls ~appkit-compose-operation-finish~.
-- Finishing clears presentation and retires the cancel handle.  It does not mean
-  sent, saved or cancelled; that is the client's to record.
+| Function                            | Effect                                    |
+|-------------------------------------+-------------------------------------------|
+| ~appkit-compose-operation-begin~    | start; a second one is a ~user-error~     |
+| ~appkit-compose-operation-update~   | change label, progress or cancel function |
+| ~appkit-compose-operation-finish~   | retire without an outcome                 |
+| ~appkit-compose-operation-callback~ | wrap a callback; it runs in the buffer    |
+| ~appkit-compose-cancel-operation~   | run the cancel handle or function once    |
 
-Status presentation is generic.  A /status field/ is a plist with ~:label~,
-optional ~:value~ and an optional Appkit UI ~:action~, rendered by
-~appkit-compose-status-fields-string~.  ~appkit-compose-status-text~ combines the
-operation label with a percentage, and ~appkit-compose-progress-bar~ draws a bar.
+With ~:freeze~ the buffer is read-only until the operation is retired.
+Cancelling an ordinary operation is a request: it stays current until its
+client retires it.
+
+* Submission
+
+#+begin_src emacs-lisp
+(let* ((capture (appkit-compose-capture))
+       (draft (example--validate (plist-get capture :value)))
+       (operation (appkit-compose-submission-begin :label "Sending")))
+  (appkit-compose-operation-update
+   operation
+   :cancel-function
+   (example-send
+    draft
+    (appkit-compose-operation-callback
+     operation
+     (lambda (receipt)
+       (appkit-compose-operation-settle operation 'accepted)
+       (kill-buffer))))))
+#+end_src
+
+A submission is a frozen operation that ends with an outcome:
+
+| Outcome    | Buffer    | Next submission                         |
+|------------+-----------+-----------------------------------------|
+| ~accepted~ | read-only | refused                                 |
+| ~rejected~ | editable  | allowed; an edit forgets the rejection  |
+| ~unknown~  | editable  | asks ~:repeat-prompt~ first             |
+
+- ~appkit-compose-operation-settle~ records the outcome and a notice.
+  ~appkit-compose-operation-finish~ retires a submission that sent nothing, such
+  as a failed upload.
+- Cancelling a submission runs its cancel function and settles it as ~unknown~,
+  unless the cancel function retired it first.
+- ~appkit-compose-outcome~ and ~appkit-compose-notice~ read the last result.
+  ~appkit-compose-status-text~ shows the operation's label and progress while one
+  runs, and the notice afterwards.
+
+Status fields are plists with ~:label~, optional ~:value~, ~:face~ and an Appkit UI
+~:action~; ~appkit-compose-status-fields-string~ renders them on one line.
 
 * Child editor
 
@@ -109,9 +145,7 @@ universal document editor.
   IDs or a published prefix mid-send.
 - ~appkit-chat-compose-update-current-item~, ~-add-item~ and ~-drop-item~ each
   advance the generation once.  Moving between parts preserves the draft.
-- Freeze editing with ~buffer-read-only~.  An active operation alone does not
-  freeze it, and programmatic settlement of a frozen draft binds
-  ~inhibit-read-only~ explicitly.
+- Programmatic changes to a frozen draft bind ~inhibit-read-only~.
 
 ~appkit-chat-compose-setup~ takes callbacks for context text, status fields,
 attachments or per-part lists, and the footer.  Pass ~:app~ to attach the
