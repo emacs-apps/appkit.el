@@ -134,22 +134,25 @@ backed by a private file of OWNER, as in `appkit-attachment-from-bytes'."
 
 ;;;; Presentation
 
-(defun appkit-attachment-label (attachment)
-  "Return a one-line description of ATTACHMENT: kind, name and size."
+(defun appkit-attachment-label (attachment &optional kind)
+  "Return a one-line description of ATTACHMENT: kind, name and size.
+KIND, a symbol, names the kind the protocol sends it as; it defaults to
+`appkit-attachment-kind'."
   (format "[%s] %s · %s"
-          (capitalize (symbol-name (appkit-attachment-kind attachment)))
+          (capitalize (symbol-name (or kind (appkit-attachment-kind attachment))))
           (appkit-attachment-name attachment)
           (file-size-human-readable (appkit-attachment-size attachment))))
 
-(defun appkit-attachment-string (attachment)
+(defun appkit-attachment-string (attachment &optional kind)
   "Return the visible text of ATTACHMENT in a composer.
-An image shows a one-line thumbnail before its label."
+An image shows a one-line thumbnail before its label.  KIND is as in
+`appkit-attachment-label'."
   (concat
    (when-let* (((eq (appkit-attachment-kind attachment) 'image))
                (image (appkit-media-one-line-preview-image-from-file
                        (appkit-attachment-file attachment))))
      (concat (appkit-media-one-line-image-display-string image "▧") " "))
-   (appkit-attachment-label attachment)))
+   (appkit-attachment-label attachment kind)))
 
 ;;;; Input objects
 
