@@ -231,7 +231,9 @@ INSETS is an optional (TOP RIGHT BOTTOM LEFT) list of transparent pixels."
                      (svg-image
                       svg :ascent 'center :width width :height height
                       :scale 1.0))))
-              (and (appkit-media-image-object-valid-p image) image))))
+              ;; The SVG geometry is authored here.  Decoding to validate it
+              ;; would synchronously rasterize every off-screen preview.
+              image)))
       (error nil))))
 
 

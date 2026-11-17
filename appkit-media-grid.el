@@ -23,27 +23,31 @@ reused: each grid insertion creates fresh slice occurrences."
   image fallback action properties help-echo)
 
 (defun appkit-media-grid--prepare-cell (cell)
-  "Return a (ROWS . PADDING) pair for typed CELL in the current buffer."
+  "Return (ROWS . IMAGE-OR-PADDING) for CELL without decoding its pixels.
+Image width is needed only if a shorter cell actually requires padding."
   (cl-check-type cell appkit-media-grid-cell)
   (let* ((image (appkit-media-grid-cell-image cell))
          (rows (and image (appkit-media-image-slice-rows image))))
     (if rows
-        (let* ((display (get-text-property 0 'display (car rows)))
-               (render-image (appkit-media--display-image-spec display))
-               (width (max 1 (ceiling
-                              (or (car (ignore-errors (image-size render-image)))
-                                  1)))))
-          (cons (vconcat rows)
-                (propertize " " 'display `(space :width ,width))))
+        (cons (vconcat rows)
+              (appkit-media--display-image-spec
+               (get-text-property 0 'display (car rows))))
       (let ((fallback (or (appkit-media-grid-cell-fallback cell) "[image]")))
         (cons (vector fallback)
               (make-string (max 1 (string-width fallback)) ?\s))))))
+
+(defun appkit-media-grid--padding (prepared)
+  "Measure and retain width padding only when PREPARED needs an extra row."
+  (unless (stringp (cdr prepared))
+    (let ((width (max 1 (ceiling (or (car (ignore-errors (image-size (cdr prepared)))) 1)))))
+      (setcdr prepared (propertize " " 'display `(space :width ,width)))))
+  (cdr prepared))
 
 (defun appkit-media-grid--insert-cell (cell prepared row)
   "Insert slice ROW of CELL using its PREPARED rows and padding."
   (let ((start (point))
         (rows (car prepared)))
-    (insert (if (< row (length rows)) (aref rows row) (cdr prepared)))
+    (insert (if (< row (length rows)) (aref rows row) (appkit-media-grid--padding prepared)))
     (when (< start (point))
       (when-let* ((properties (appkit-media-grid-cell-properties cell)))
         (add-text-properties start (point) properties))

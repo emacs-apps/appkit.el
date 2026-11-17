@@ -146,7 +146,7 @@
                  (setq image-properties properties)
                  '(image :type svg :data "thumbnail")))
               ((symbol-function 'appkit-media-image-object-valid-p)
-               (lambda (_image) t)))
+               (lambda (_image) (ert-fail "Cropped geometry must not rasterize offscreen images"))))
       (let ((image
              (appkit-media-cropped-preview-image-from-file
               "/tmp/source.jpg" 40 60)))

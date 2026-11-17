@@ -128,5 +128,22 @@
       (should (equal (appkit-ui-prefix-state-current prefix) "first"))
       (should (= (point-min) (point-max))))))
 
+(ert-deftest appkit-media-grid-does-not-decode-images-unless-padding-is-used ()
+  (with-temp-buffer
+    (let ((measurements 0))
+      (cl-letf (((symbol-function 'appkit-media--char-pixel-height) (lambda () 10))
+                ((symbol-function 'image-size)
+                 (lambda (image &rest _)
+                   (cl-incf measurements) (cons (plist-get (cdr image) :width) 1))))
+        (appkit-media-insert-grid
+         (list (appkit-media-grid-cell-create :image (appkit-media-grid-test--image 3 4))
+               (appkit-media-grid-cell-create :image (appkit-media-grid-test--image 3 8))))
+        (should (= measurements 0))
+        (erase-buffer)
+        (appkit-media-insert-grid
+         (list (appkit-media-grid-cell-create :image (appkit-media-grid-test--image 1 4))
+               (appkit-media-grid-cell-create :image (appkit-media-grid-test--image 4 8))))
+        (should (= measurements 1))))))
+
 (provide 'appkit-media-grid-test)
 ;;; appkit-media-grid-test.el ends here
