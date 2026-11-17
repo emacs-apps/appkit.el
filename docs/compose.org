@@ -13,6 +13,7 @@ A compose session attaches to a client's own editing buffer and gives it:
 |-------------------------+--------------------------------------------------------|
 | ~appkit-compose~        | the session, attached to any client major mode         |
 | ~appkit-input-object~   | payload-carrying units inside editable text            |
+| ~appkit-attachment~     | a local file staged for sending                        |
 | ~appkit-compose-edit~   | a temporary native-mode child editor for one string    |
 | ~appkit-chat-compose~   | the multi-part chat composer for post threads          |
 | ~appkit-markup-compose~ | codec selection and markup capture; see [[file:markup.org][markup]]         |
@@ -130,6 +131,35 @@ typed after it ordinary.
 command it removes an object whose boundary or text was edited, so deleting
 into an object deletes all of it, and point does not rest inside one.  The
 chat composer does the same for its input region.
+
+* Attachments
+
+An attachment is a local file a composer intends to send.  It is the payload
+of an input object, so it is removed, moved and restored by editing the text;
+the protocol decides at capture whether its position means anything.
+
+| Field                         | Set                                          |
+|-------------------------------+----------------------------------------------|
+| file, name, media type, size  | when staged; fixed afterwards                |
+| width, height                 | when staged, for an image                    |
+| description                   | by the user, as alternative text             |
+| remote                        | by the client, once the bytes are uploaded   |
+| options                       | by the client, for provider flags            |
+
+- ~appkit-attachment-from-file~ stages a readable local file and infers its media
+  type from an image header, then from the file name.
+- ~appkit-attachment-clipboard~ returns the clipboard's files, or its image
+  written to a private file.
+- ~appkit-attachment-insert~ puts one into the text; ~appkit-attachment-list~
+  returns those of a string in order.
+
+The draft and a captured submission share the attachment object.  A client
+that sets ~remote~ after an upload has therefore told the next attempt as well.
+
+A file picked by the user stays the user's.  A private file written from bytes
+belongs to the buffer that staged it and is deleted when the buffer is killed,
+after the buffer's operation was cancelled.  A composer whose sends outlive its
+buffer, such as a chat room, keeps private files under its own owner instead.
 
 * Child editor
 
