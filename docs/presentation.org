@@ -205,7 +205,8 @@ known. The provider owns signaling, device control, media and call history.
 On termination use ~appkit-call-remove~. On disconnect clear the affected
 account with ~appkit-call-clear~ and republish live calls after reconnecting.
 
-Publishing an incoming call with ~:notify t~ enables one desktop notification.
+Publishing an incoming call with ~:notify t~ requests one desktop notification.
+Users can turn these off across applications with ~appkit-call-desktop-notifications~.
 The mode line and ~M-x appkit-call-accept~ work from any frame. The user opens
 the shared control buffer with ~M-x appkit-call-show~. Closing its window or
 killing the buffer leaves the call running. ~display-buffer-alist~ determines
