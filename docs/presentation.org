@@ -194,6 +194,30 @@ Message roles follow Telega and evil-collection's Telega adapter: edit, delete,
 forward and attachment keys.  Refresh, pagination, marks and explicit
 submission are Appkit conventions.
 
+* Voice and video calls
+
+Applications publish live calls with ~appkit-call-publish~. Each call has a
+provider, account and stable call ID. Reuse that identity from the incoming
+invitation through connection and hangup. Publish a complete snapshot on each
+change, including the actions the provider can perform at that moment. Supply
+the media kind, confirmed connection time, microphone and camera state when
+known. The provider owns signaling, device control, media and call history.
+On termination use ~appkit-call-remove~. On disconnect clear the affected
+account with ~appkit-call-clear~ and republish live calls after reconnecting.
+
+Publishing an incoming call with ~:notify t~ enables one desktop notification.
+The mode line and ~M-x appkit-call-accept~ work from any frame. The user opens
+the shared control buffer with ~M-x appkit-call-show~. Closing its window or
+killing the buffer leaves the call running. ~display-buffer-alist~ determines
+where the controls open. This rule reuses a separate frame for the controls.
+
+#+begin_src emacs-lisp
+(add-to-list 'display-buffer-alist
+             '((derived-mode . appkit-call-mode)
+               (display-buffer-reuse-window display-buffer-pop-up-frame)
+               (reusable-frames . visible)))
+#+end_src
+
 * Small helpers
 
 - ~appkit-name-color-face~ maps a stable identity string onto a face palette.
