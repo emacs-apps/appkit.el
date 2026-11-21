@@ -8,6 +8,7 @@
   (declare (indent 0))
   `(let ((appkit-call--sessions nil) (appkit-call-mode-line nil)
          (appkit-call--timer nil) (appkit-call--buffer nil)
+         (appkit-call-desktop-notifications t)
          (original-misc (default-value 'mode-line-misc-info)))
      (save-window-excursion
        (unwind-protect (progn ,@body)
@@ -49,6 +50,36 @@
             (should (equal closed '(2 1)))
             (funcall (plist-get (car notifications) :on-action) 2 "accept")
             (should (= 1 accepted))))))))
+
+(ert-deftest appkit-call-desktop-preference-closes-alerts-without-losing-calls ()
+  (appkit-call-test--with-calls
+    (require 'notifications)
+    (let ((sent 0) closed answered)
+      (cl-letf (((symbol-function 'notifications-notify)
+                 (lambda (&rest _) (cl-incf sent)))
+                ((symbol-function 'notifications-close-notification)
+                 (lambda (id) (push id closed))))
+        (cl-flet ((invite (id notify)
+                    (appkit-call-publish
+                     'client "work" id :app-name "Client" :peer id :media 'audio
+                     :state 'incoming :notify notify
+                     :actions (list (cons 'accept (lambda () (setq answered id)))))))
+          (invite "one" t)
+          (invite "two" t)
+          (invite "private" nil)
+          (should (= sent 2))
+          (setopt appkit-call-desktop-notifications nil)
+          (should (equal (sort closed #'<) '(1 2)))
+          (invite "three" t)
+          (should (= sent 2))
+          (should appkit-call-mode-line)
+          (appkit-call-accept 'client "work" "three")
+          (should (equal answered "three"))
+          (setopt appkit-call-desktop-notifications t)
+          (invite "one" t)
+          (invite "private" nil)
+          (invite "four" t)
+          (should (= sent 3)))))))
 
 (ert-deftest appkit-call-actions-distinguish-apps-and-accounts ()
   (appkit-call-test--with-calls

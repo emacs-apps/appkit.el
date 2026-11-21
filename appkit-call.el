@@ -60,6 +60,19 @@
     (when (integerp (car token))
       (appkit-call--close-id (car token)))))
 
+(defcustom appkit-call-desktop-notifications t
+  "Whether to show desktop alerts for incoming calls across Appkit clients.
+Each provider chooses which invitations are eligible.  Turning this off with
+Customize or `setopt' closes current desktop alerts.  Shared call controls
+and the mode-line indicator remain available."
+  :type 'boolean
+  :group 'appkit
+  :set (lambda (symbol value)
+         (set-default symbol value)
+         (unless value
+           (dolist (session appkit-call--sessions)
+             (appkit-call--close-notification session)))))
+
 (defun appkit-call--media-name (session)
   (pcase (appkit-call--session-media session)
     ('audio "语音") ('video "视频") (_ "音视频")))
@@ -219,7 +232,8 @@ APP-NAME and PEER are display strings.  MEDIA is audio, video or
 unspecified.  STATE is incoming, dialing, answering, connected or ending.
 ACTIONS maps supported operations to zero-argument provider functions:
 accept, decline, hang-up, mute, unmute, camera-on and camera-off.
-NOTIFY permits one desktop notification for an incoming call.
+NOTIFY permits one desktop notification for an incoming call when
+`appkit-call-desktop-notifications' is enabled.
 CONNECTED-AT is Unix time in seconds, MICROPHONE is on or muted, and
 CAMERA is on or off.  Omit unknown values.  A provider removes each
 terminal call using `appkit-call-remove'.  No window is selected."
@@ -255,7 +269,7 @@ terminal call using `appkit-call-remove'.  No window is selected."
           (appkit-call--session-microphone session) microphone
           (appkit-call--session-camera session) camera)
     (appkit-call--refresh redraw)
-    (if (and (eq state 'incoming) notify)
+    (if (and (eq state 'incoming) notify appkit-call-desktop-notifications)
         (unless (appkit-call--session-notified session) (appkit-call--notify session))
       (appkit-call--close-notification session))))
 
