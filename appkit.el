@@ -6,7 +6,7 @@
 ;; Maintainer: 0WD0 <me@0wd0.com>
 ;; Keywords: lisp, extensions
 ;; URL: https://github.com/emacs-apps/appkit.el
-;; Version: 0.3.0
+;; Version: 0.3.1
 ;; Package-Requires: ((emacs "32.0") (plz "0.8") (video "0.1.0"))
 
 ;;; Commentary:
@@ -62,6 +62,7 @@
 (require 'appkit-markup-compose)
 (require 'appkit-presentation)
 (require 'appkit-mode-line)
+(require 'appkit-call)
 (require 'appkit-chat-avatar)
 (require 'appkit-chat-ins)
 (require 'appkit-chat-read)
