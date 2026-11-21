@@ -20,7 +20,7 @@
 
 (cl-defstruct (appkit-call--session (:constructor appkit-call--create))
   key app-name peer media state actions connected-at microphone camera
-  notified notification)
+  notified notification camera-error video-uri video-session video-buffer video-opened video-frames)
 
 (defvar appkit-call--sessions nil "Live sessions, most recently added first.")
 (defvar appkit-call--buffer nil)
@@ -31,7 +31,7 @@
 
 (defconst appkit-call--action-labels
   '((accept . "接听") (decline . "拒接") (mute . "静音") (unmute . "取消静音")
-    (camera-on . "打开摄像头") (camera-off . "关闭摄像头") (hang-up . "挂断")))
+    (show-video . "查看画面") (camera-on . "打开摄像头") (camera-off . "关闭摄像头") (hang-up . "挂断")))
 
 (defun appkit-call--find (key)
   (cl-find key appkit-call--sessions :key #'appkit-call--session-key :test #'equal))
@@ -39,7 +39,9 @@
 (defun appkit-call--action (session action)
   "Return the current handler for ACTION on this exact live SESSION."
   (when (memq session appkit-call--sessions)
-    (alist-get action (appkit-call--session-actions session))))
+    (if (and (eq action 'show-video) (appkit-call--session-video-uri session))
+        (lambda () (appkit-call--show-video session (selected-frame)))
+      (alist-get action (appkit-call--session-actions session)))))
 
 (defun appkit-call--act (session action)
   (let ((fn (appkit-call--action session action)))
@@ -77,7 +79,7 @@ and the mode-line indicator remain available."
   (pcase (appkit-call--session-media session)
     ('audio "语音") ('video "视频") (_ "音视频")))
 
-(defun appkit-call--notify (session)
+(defun appkit-call--notify (session &optional replaces-id)
   (let ((token (list nil))
         (actions (cl-loop for (action . label) in appkit-call--action-labels
                           when (and (memq action '(accept decline))
@@ -90,6 +92,7 @@ and the mode-line indicator remain available."
         (when-let* ((_ (require 'notifications))
                     (id (notifications-notify
                          :app-name (appkit-call--session-app-name session)
+                         :replaces-id replaces-id
                          :title (format "%s来电" (appkit-call--media-name session))
                          :body (xml-escape-string (appkit-call--session-peer session))
                          :category "call.incoming" :transient t :timeout 0
@@ -142,7 +145,8 @@ and the mode-line indicator remain available."
                                             (appkit-call--session-peer session)
                                             (if (eq (appkit-call--session-state session) 'incoming)
                                                 (concat (appkit-call--media-name session) "来电")
-                                              (appkit-call--state-label session))
+                                              (concat (and (eq (appkit-call--session-media session) 'video) "视频")
+                                                      (appkit-call--state-label session)))
                                             (appkit-call--clock session))
                                       (appkit-call--devices session)
                                       (when (cdr appkit-call--sessions)
@@ -165,6 +169,8 @@ and the mode-line indicator remain available."
   (when-let* ((clock (appkit-call--clock session)))
     (insert " · " (propertize clock 'appkit-call-clock session)))
   (dolist (device (appkit-call--devices session)) (insert " · " device))
+  (when-let* ((reason (appkit-call--session-camera-error session)))
+    (insert "\n摄像头：" (string-join (split-string reason "[\r\n]+" t) " ")))
   (let ((separator "\n"))
     (dolist (entry appkit-call--action-labels)
       (when (appkit-call--action session (car entry))
@@ -225,8 +231,58 @@ and the mode-line indicator remain available."
   (appkit-call--update-indicator)
   (when redraw (appkit-call--render)))
 
+(declare-function video-session-create "video-runtime" (source &rest options))
+(declare-function video-session-player "video-runtime" (session))
+(declare-function video-session-close "video-runtime" (session))
+(declare-function video-session-live-p "video-runtime" (session))
+(declare-function video-player-play "video-runtime" (player))
+(declare-function video-session-present "video-view" (session &rest options))
+(defvar video-display-buffer-noselect)
+
+(defun appkit-call--release-video (session)
+  (when-let* ((player (appkit-call--session-video-session session)))
+    (setf (appkit-call--session-video-session session) nil)
+    (video-session-close player))
+  (when-let* ((buffer (appkit-call--session-video-buffer session))
+              ((buffer-live-p buffer)))
+    (kill-buffer buffer))
+  (setf (appkit-call--session-video-buffer session) nil))
+
+(defun appkit-call--show-video (session frame &optional background)
+  (unless (and (memq session appkit-call--sessions) (appkit-call--session-video-uri session))
+    (user-error "这通通话的视频画面已关闭"))
+  (unless (and (frame-live-p frame) (display-graphic-p frame))
+    (user-error "请在图形窗口中查看通话画面"))
+  (require 'video)
+  (let* ((player (appkit-call--session-video-session session))
+         (existing (and player (video-session-live-p player)))
+         (buffer (appkit-call--session-video-buffer session))
+         (video-display-buffer-noselect background))
+    (unless existing
+      (setq player (video-session-create (appkit-call--session-video-uri session)
+                                         :kind 'video :live t :muted t))
+      (setf (appkit-call--session-video-session session) player))
+    (unless (buffer-live-p buffer)
+      (setq buffer (generate-new-buffer (format "*%s · %s · 视频*"
+                                                (appkit-call--session-app-name session)
+                                                (appkit-call--session-peer session))))
+      (setf (appkit-call--session-video-buffer session) buffer))
+    (condition-case err
+        (with-selected-frame frame
+          (video-session-present
+           player :buffer buffer
+           :display-function
+           (lambda (buf)
+             (or (get-buffer-window buf frame)
+                 (display-buffer-in-side-window buf '((side . right) (window-width . 0.45))))))
+          (video-player-play (video-session-player player)))
+      (error
+       (unless existing (appkit-call--release-video session))
+       (signal (car err) (cdr err))))))
+
 (cl-defun appkit-call-publish
-    (provider account id &key app-name peer media state actions notify connected-at microphone camera)
+    (provider account id &key app-name peer media state actions notify connected-at microphone camera
+              camera-error remote-video-uri presentation-frame)
   "Publish a complete snapshot for PROVIDER, ACCOUNT and live call ID.
 APP-NAME and PEER are display strings.  MEDIA is audio, video or
 unspecified.  STATE is incoming, dialing, answering, connected or ending.
@@ -235,11 +291,17 @@ accept, decline, hang-up, mute, unmute, camera-on and camera-off.
 NOTIFY permits one desktop notification for an incoming call when
 `appkit-call-desktop-notifications' is enabled.
 CONNECTED-AT is Unix time in seconds, MICROPHONE is on or muted, and
-CAMERA is on or off.  Omit unknown values.  A provider removes each
-terminal call using `appkit-call-remove'.  No window is selected."
+CAMERA is on or off.  CAMERA-ERROR describes a capture problem.  REMOTE-VIDEO-URI supplies a live video source while
+connected.  Pass PRESENTATION-FRAME for an explicitly placed or answered
+call to open video there once without selecting its window.  A background
+or recovered call can be viewed from the panel in any graphical frame.
+A provider removes each terminal call using `appkit-call-remove'."
   (unless (and provider account id (stringp app-name) (stringp peer)
                (memq media '(audio video unspecified))
                (memq state '(incoming dialing answering connected ending))
+               (or (null remote-video-uri)
+                   (and (eq media 'video) (eq state 'connected) (stringp remote-video-uri)))
+               (or (null camera-error) (stringp camera-error))
                (or (null connected-at) (numberp connected-at))
                (memq microphone '(nil on muted)) (memq camera '(nil on off))
                (cl-every (lambda (entry) (and (assq (car entry) appkit-call--action-labels)
@@ -250,6 +312,10 @@ terminal call using `appkit-call-remove'.  No window is selected."
                       (let ((new (appkit-call--create :key key)))
                         (push new appkit-call--sessions)
                         new)))
+         (replace-alert (and notify (eq state 'incoming)
+                             (not (equal (mapcar #'car actions)
+                                         (mapcar #'car (appkit-call--session-actions session))))
+                             (car (appkit-call--session-notification session))))
          ;; Async providers may supply fresh closures at every status refresh.
          (redraw (not (and (equal peer (appkit-call--session-peer session))
                            (equal app-name (appkit-call--session-app-name session))
@@ -257,6 +323,8 @@ terminal call using `appkit-call-remove'.  No window is selected."
                            (eq media (appkit-call--session-media session))
                            (eq microphone (appkit-call--session-microphone session))
                            (eq camera (appkit-call--session-camera session))
+                           (equal camera-error (appkit-call--session-camera-error session))
+                           (equal remote-video-uri (appkit-call--session-video-uri session))
                            (equal connected-at (appkit-call--session-connected-at session))
                            (equal (mapcar #'car actions)
                                   (mapcar #'car (appkit-call--session-actions session)))))))
@@ -267,16 +335,40 @@ terminal call using `appkit-call-remove'.  No window is selected."
           (appkit-call--session-actions session) actions
           (appkit-call--session-connected-at session) connected-at
           (appkit-call--session-microphone session) microphone
-          (appkit-call--session-camera session) camera)
+          (appkit-call--session-camera session) camera
+          (appkit-call--session-camera-error session) camera-error)
+    (unless (equal remote-video-uri (appkit-call--session-video-uri session))
+      (when (appkit-call--session-video-uri session)
+        (let ((buffer (appkit-call--session-video-buffer session)))
+          (setf (appkit-call--session-video-frames session)
+                (and (buffer-live-p buffer)
+                     (delete-dups (mapcar #'window-frame (get-buffer-window-list buffer nil t)))))))
+      (appkit-call--release-video session)
+      (setf (appkit-call--session-video-uri session) remote-video-uri)
+      (when remote-video-uri
+        (dolist (frame (appkit-call--session-video-frames session))
+          (when (frame-live-p frame)
+            (condition-case err
+                (appkit-call--show-video session frame t)
+              (error (message "通话画面打开失败：%s" (error-message-string err))))))))
+    (when (and remote-video-uri presentation-frame (frame-live-p presentation-frame)
+               (display-graphic-p presentation-frame)
+               (not (appkit-call--session-video-opened session)))
+      (setf (appkit-call--session-video-opened session) t)
+      (condition-case err
+          (appkit-call--show-video session presentation-frame t)
+        (error (message "通话画面打开失败：%s" (error-message-string err)))))
     (appkit-call--refresh redraw)
     (if (and (eq state 'incoming) notify appkit-call-desktop-notifications)
-        (unless (appkit-call--session-notified session) (appkit-call--notify session))
+        (cond (replace-alert (appkit-call--notify session replace-alert))
+              ((not (appkit-call--session-notified session)) (appkit-call--notify session)))
       (appkit-call--close-notification session))))
 
 (defun appkit-call-remove (provider account id)
   "Remove the live call ID for PROVIDER and ACCOUNT, including its notification."
   (when-let* ((session (appkit-call--find (list provider account id))))
     (setq appkit-call--sessions (delq session appkit-call--sessions))
+    (appkit-call--release-video session)
     (appkit-call--close-notification session)
     (appkit-call--refresh t)))
 
