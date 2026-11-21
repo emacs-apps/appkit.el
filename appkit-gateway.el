@@ -604,51 +604,53 @@ ALLOW-BEFORE-READY is private transport machinery for `gateway.hello'."
   (appkit-gateway--set-state client 'failed)
   (message "Gateway: handshake failed: %s" reason))
 
-(defun appkit-gateway--send-hello (client token)
-  "Send the mandatory first request using authentication TOKEN."
-  (unwind-protect
-      (unless
-          (appkit-gateway-send client
-           "gateway.hello"
-           `((protocol_version . ,(appkit-gateway--protocol-version client))
-             (client_name . ,(appkit-gateway--client-name client))
-             (auth_token . ,token))
-           (lambda (result)
-             (condition-case nil
-                 (let ((capabilities
-                        (appkit-gateway-wire-array
-                         (and (appkit-gateway-wire-object-p result)
-                              (alist-get 'capabilities result nil nil #'eq))
-                         "Gateway capabilities")))
-                   (if (and (equal (alist-get 'protocol_version result)
-                                   (appkit-gateway--protocol-version client))
-                            (appkit-gateway--exact-object-keys-p
-                             result
-                             '(protocol_version gateway_instance_id
-                               capabilities))
-                            (stringp (alist-get 'gateway_instance_id result))
-                            (cl-every (lambda (capability)
-                                        (and (stringp capability)
-                                             (not (string-empty-p capability))))
-                                      capabilities))
-                       (progn
-                         (setf (appkit-gateway--hello-instance-id client)
-                               (copy-sequence
-                                (alist-get 'gateway_instance_id result))
-                               (appkit-gateway--capabilities client)
-                               (appkit-gateway-value-copy capabilities))
-                         (appkit-gateway--start-ready-timer client))
-                     (appkit-gateway--protocol-violation client
-                      "Malformed gateway.hello result")))
-               (error
-                (appkit-gateway--protocol-violation client
-                 "Malformed gateway.hello result"))))
-           (apply-partially #'appkit-gateway--hello-failed client)
-           t)
-        (error "Could not send gateway.hello"))
-    ;; Avoid retaining the original file-backed secret in the connection
-    ;; callback after the request text has been handed to websocket.el.
-    (clear-string token)))
+(defun appkit-gateway--hello-accepted (client version result)
+  "Validate RESULT for the exact VERSION requested by CLIENT."
+  (condition-case nil
+      (let ((capabilities (appkit-gateway-wire-array
+                           (and (appkit-gateway-wire-object-p result)
+                                (alist-get 'capabilities result))
+                           "Gateway capabilities")))
+        (if (and (equal (alist-get 'protocol_version result) version)
+                 (appkit-gateway--exact-object-keys-p
+                  result '(protocol_version gateway_instance_id capabilities))
+                 (stringp (alist-get 'gateway_instance_id result))
+                 (cl-every (lambda (capability)
+                             (and (stringp capability) (not (string-empty-p capability))))
+                           capabilities))
+            (progn
+              (setf (appkit-gateway--hello-instance-id client)
+                    (copy-sequence (alist-get 'gateway_instance_id result))
+                    (appkit-gateway--capabilities client)
+                    (appkit-gateway-value-copy capabilities))
+              (appkit-gateway--start-ready-timer client))
+          (appkit-gateway--protocol-violation client "Malformed gateway.hello result")))
+    (error (appkit-gateway--protocol-violation client "Malformed gateway.hello result"))))
+
+(defun appkit-gateway--send-hello (client token &optional versions)
+  "Authenticate CLIENT using TOKEN and its preferred protocol version.
+The configured version may be an integer or a list in preference order.
+Only a version mismatch permits trying the next member of VERSIONS."
+  (let* ((versions (or versions (ensure-list (appkit-gateway--protocol-version client))))
+         (version (car versions)))
+    (unwind-protect
+        (unless (appkit-gateway-send
+                 client "gateway.hello"
+                 `((protocol_version . ,version)
+                   (client_name . ,(appkit-gateway--client-name client))
+                   (auth_token . ,token))
+                 (apply-partially #'appkit-gateway--hello-accepted client version)
+                 (lambda (body reason)
+                   (if (and (cdr versions) (equal (alist-get 'code body) "protocol_version_mismatch"))
+                       (condition-case err
+                           (appkit-gateway--send-hello
+                            client (appkit-gateway--read-auth-token client) (cdr versions))
+                         (error (appkit-gateway--hello-failed client nil (error-message-string err))))
+                     (appkit-gateway--hello-failed client body reason)))
+                 t)
+          (error "Could not send gateway.hello"))
+      ;; Each attempt owns a fresh file-backed token.
+      (clear-string token))))
 
 (defun appkit-gateway--connect (client)
   "Open and authenticate the native service websocket when needed."
