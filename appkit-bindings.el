@@ -265,6 +265,7 @@ or prefix-map definitions, like evil-collection's ID/command adapter API.
 This replaces the map's previous declaration.  Native keys work without Evil;
 `appkit-bindings-enable-evil' opts the same declaration into modal projection.
 Maps may be defined later.  Unsupported actions must be omitted, not stubbed."
+  (declare (indent 2))
   (unless (and (symbolp keymap-symbol) (memq context '(input read-only))
                (zerop (% (length actions) 2)))
     (error "Invalid Appkit semantic binding declaration: %s" keymap-symbol))
