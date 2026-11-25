@@ -41,9 +41,9 @@
 
 (cl-defun appkit-media-playback-create
     (&key resource (kind 'image) label (interaction 'media)
-          (autoplay t) muted inline-autoplay loop (animation 'auto)
-          animated-p resolve-function cache-key cache-directory cache-policy
-          live request-headers animation-loop-policy (fit 'contain))
+     (autoplay t) muted inline-autoplay loop (animation 'auto)
+     animated-p resolve-function cache-key cache-directory cache-policy
+     live request-headers animation-loop-policy (fit 'contain))
   "Return an immutable playback plan for RESOURCE.
 
 KIND is `image' or `video'.  INTERACTION is nil, `media', or `open'.

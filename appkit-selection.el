@@ -15,7 +15,8 @@
 (cl-defstruct (appkit-selection
                (:constructor appkit-selection--create)
                (:copier nil))
-  keys previous)
+  keys
+  previous)
 
 (defun appkit-selection-create ()
   "Return an empty selection value."

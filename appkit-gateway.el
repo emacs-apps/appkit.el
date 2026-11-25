@@ -13,15 +13,36 @@
 (require 'websocket)
 
 (cl-defstruct (appkit-gateway (:constructor appkit-gateway-create) (:conc-name appkit-gateway--))
-  websocket-url auth-token-file (client-name "emacs") (protocol-version 1)
-  event-hook protocol-error-hook state-hook
-  (timeout 30) (handshake-timeout 15) (reconnect-delay 3) reconnect-max-attempts
-  ws connecting connection-owner stopping
+  websocket-url
+  auth-token-file
+  (client-name "emacs")
+  (protocol-version 1)
+  event-hook
+  protocol-error-hook
+  state-hook
+  (timeout 30)
+  (handshake-timeout 15)
+  (reconnect-delay 3)
+  reconnect-max-attempts
+  ws
+  connecting
+  connection-owner
+  stopping
   (pending (make-hash-table :test #'equal))
-  (in-flight (make-hash-table :test #'equal)) (max-in-flight-requests 32)
-  send-queue send-queue-tail draining (request-counter 0)
-  reconnect-timer (reconnect-attempt 0) ready-timer (state 'stopped)
-  hello-instance-id gateway-instance-id capabilities ready-accounts)
+  (in-flight (make-hash-table :test #'equal))
+  (max-in-flight-requests 32)
+  send-queue
+  send-queue-tail
+  draining
+  (request-counter 0)
+  reconnect-timer
+  (reconnect-attempt 0)
+  ready-timer
+  (state 'stopped)
+  hello-instance-id
+  gateway-instance-id
+  capabilities
+  ready-accounts)
 
 (defconst appkit-gateway-wire-null (make-symbol "appkit-gateway-wire-null")
   "Private value used to represent JSON null at the service boundary.")
@@ -237,7 +258,7 @@ HOOK may be a hook symbol or a list of callback functions."
   "Send accepted requests without exceeding the Gateway's wire request limit."
   (unless (appkit-gateway--draining client)
     (cl-letf (((appkit-gateway--draining client) t)
-          (inhibit-quit t))
+              (inhibit-quit t))
       (while (and (appkit-gateway--send-queue client)
                   (appkit-gateway--ws client)
                   (websocket-openp (appkit-gateway--ws client))
@@ -266,7 +287,7 @@ HOOK may be a hook symbol or a list of callback functions."
                  ;; connection teardown can safely reclaim its wire slot.
                  (unwind-protect
                      (appkit-gateway--complete client
-                      id 'error nil (error-message-string error-data))
+                                               id 'error nil (error-message-string error-data))
                    (appkit-gateway--disconnect client t)))))))))))
 
 (defun appkit-gateway--complete (client id outcome value reason)
@@ -302,7 +323,7 @@ REASON is a human-readable failure.  Return non-nil when ID was pending."
 (defun appkit-gateway--request-timeout (client id method)
   "Fail pending request ID for METHOD after its local timeout."
   (appkit-gateway--complete client
-   id 'error nil (format "%s request timed out" method)))
+                            id 'error nil (format "%s request timed out" method)))
 
 (defun appkit-gateway--fail-pending (client reason)
   "Fail CLIENT's pending requests with REASON, even if a callback quits."
@@ -415,7 +436,7 @@ When RECONNECT is non-nil, schedule a new websocket connection.  This never
   ;; Revoke presentation generations before any pending request can fail back
   ;; into a renderer using the old connection's grants.
   (appkit-gateway--set-state client
-   (if (and reconnect (not (appkit-gateway--stopping client))) 'reconnecting 'stopped))
+                             (if (and reconnect (not (appkit-gateway--stopping client))) 'reconnecting 'stopped))
   (appkit-gateway--fail-pending client "Gateway transport disconnected")
   (appkit-gateway--clear-session-metadata client)
   (appkit-gateway--clear-reconnect-timer client)
@@ -453,7 +474,7 @@ FORMAT-STRING and ARGUMENTS describe the violation."
     (unless (and (stringp id) (not (string-empty-p id)))
       (error "Gateway response id must be a non-empty string"))
     (appkit-gateway--complete-wire client
-     id 'success (alist-get 'result payload nil nil #'eq) nil)))
+                                   id 'success (alist-get 'result payload nil nil #'eq) nil)))
 
 (defun appkit-gateway--dispatch-error (client payload)
   "Dispatch a validated error PAYLOAD."
@@ -533,7 +554,7 @@ FORMAT-STRING and ARGUMENTS describe the violation."
     (_ (error "Unknown Gateway envelope kind"))))
 
 (cl-defun appkit-gateway-send (client method params &optional callback errback allow-before-ready
-                                    (timeout (appkit-gateway--timeout client)))
+                               (timeout (appkit-gateway--timeout client)))
   "Accept native service METHOD with PARAMS, queuing behind the Gateway limit.
 
 CALLBACK receives the successful result object.  ERRBACK receives the
@@ -672,7 +693,7 @@ Only a version mismatch permits trying the next member of VERSIONS."
                         :on-open
                         (lambda (ws)
                           (when (appkit-gateway--connection-current-p client
-                                 owner ws)
+                                                                      owner ws)
                             (setf (appkit-gateway--ws client) ws
                                   (appkit-gateway--connecting client) nil)
                             (appkit-gateway--set-state client 'authenticating)
@@ -682,39 +703,39 @@ Only a version mismatch permits trying the next member of VERSIONS."
                                   (setf (plist-get owner :auth-token) nil))
                               (error
                                (appkit-gateway--hello-failed client
-                                nil (error-message-string hello-error))))))
+                                                             nil (error-message-string hello-error))))))
                         :on-message
                         (lambda (ws frame)
                           (when (appkit-gateway--connection-current-p client
-                                 owner ws)
+                                                                      owner ws)
                             (condition-case payload-error
                                 (when-let* ((text
                                              (appkit-gateway--frame-text
                                               frame)))
                                   (unless (string-empty-p (string-trim text))
                                     (appkit-gateway--handle-payload client
-                                     (appkit-gateway--json-decode text))))
+                                                                    (appkit-gateway--json-decode text))))
                               (error
                                (when
                                    (appkit-gateway--connection-current-p client
-                                    owner ws)
+                                                                         owner ws)
                                  (appkit-gateway--protocol-violation client
-                                  "%s"
-                                  (error-message-string payload-error)))))))
+                                                                     "%s"
+                                                                     (error-message-string payload-error)))))))
                         :on-close
                         (lambda (ws)
                           (appkit-gateway--settle-connection client
-                           owner ws 'close))
+                                                             owner ws 'close))
                         :on-error
                         (lambda (ws _type error-value)
                           (appkit-gateway--settle-connection client
-                           owner ws 'error error-value)))))
+                                                             owner ws 'error error-value)))))
                   (when (appkit-gateway--connection-current-p client
-                         owner socket)
+                                                              owner socket)
                     (setf (appkit-gateway--ws client) socket)))
               (error
                (appkit-gateway--settle-connection client
-                owner nil 'error socket-error)))))
+                                                  owner nil 'error socket-error)))))
       (error
        (setf (appkit-gateway--stopping client) t)
        (appkit-gateway--set-state client 'failed)

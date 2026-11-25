@@ -25,7 +25,8 @@
                (:constructor appkit-loop-accept (model &optional value))
                (:copier nil))
   "A successful transition carrying its next MODEL and reply VALUE."
-  model value)
+  model
+  value)
 
 (cl-defstruct (appkit-loop-rejected
                (:constructor appkit-loop-reject (reason))
@@ -171,8 +172,8 @@ Runs on normal completion and nonlocal exit, with no active loop binding.")
 
 (cl-defun appkit-loop-create
     (&key (owner-identity (make-symbol "appkit-owner-"))
-          model update after-pass on-fault (mailbox-capacity 64)
-          (control-capacity 16) (send-reserve 1) (message-limit 32))
+     model update after-pass on-fault (mailbox-capacity 64)
+     (control-capacity 16) (send-reserve 1) (message-limit 32))
   "Create a running UI-free loop with initial MODEL and UPDATE.
 
 OWNER-IDENTITY is the stable opaque identity captured by exact runtime
@@ -287,7 +288,7 @@ MESSAGE-LIMIT is the hard maximum processed across both lanes by one pass."
 
 (defun appkit-loop--make-envelope-cell
     (loop payload ticket incarnation reply-route
-          origin source-address source-revision control-p)
+     origin source-address source-revision control-p)
   "Allocate one queued envelope cell and its LOOP sequence."
   (let* ((sequence (appkit-loop--next-sequence loop))
          (envelope
@@ -308,7 +309,7 @@ MESSAGE-LIMIT is the hard maximum processed across both lanes by one pass."
 
 (defun appkit-loop--enqueue-data
     (loop payload ticket &optional incarnation reply-route
-          origin source-address source-revision)
+     origin source-address source-revision)
   "Append PAYLOAD and optional TICKET to LOOP's bounded data lane."
   (let ((lane (appkit-loop--data-lane loop))
         (reserve (and ticket (appkit-loop--send-reserve loop))))
@@ -325,7 +326,7 @@ MESSAGE-LIMIT is the hard maximum processed across both lanes by one pass."
 
 (defun appkit-loop--enqueue-control
     (loop payload incarnation &optional reply-route
-          origin source-address source-revision)
+     origin source-address source-revision)
   "Append PAYLOAD to LOOP's exactly bounded control lane."
   (let ((lane (appkit-loop--control-lane loop)))
     (if (not (appkit-loop--lane-room-p lane))
@@ -347,7 +348,7 @@ MESSAGE-LIMIT is the hard maximum processed across both lanes by one pass."
 
 (defun appkit-loop--post-addressed
     (loop message incarnation &optional reply-route
-          origin source-address source-revision)
+     origin source-address source-revision)
   "Post MESSAGE to LOOP's data lane only at exact INCARNATION.
 
 Optional arguments retain routed delivery metadata in the admitted envelope."
@@ -362,7 +363,7 @@ Optional arguments retain routed delivery metadata in the admitted envelope."
 
 (defun appkit-loop--post-control-addressed
     (loop message incarnation &optional reply-route
-          origin source-address source-revision)
+     origin source-address source-revision)
   "Post runtime MESSAGE to LOOP's control lane at exact INCARNATION."
   (appkit-loop--assert-main-thread)
   (appkit-loop--check loop)
@@ -385,7 +386,7 @@ does not allocate a sequence number."
     (signal 'appkit-runtime-contract-error
             (list "Loop updates must return post commands")))
   (appkit-loop--post-addressed loop message
-                              (appkit-loop-incarnation loop)))
+                               (appkit-loop-incarnation loop)))
 
 (defun appkit-loop--complete-ticket (ticket state outcome &optional revision)
   "Complete pending TICKET once with STATE, OUTCOME, and REVISION."
@@ -623,8 +624,7 @@ send that encounters a runtime fault re-signals the stored condition."
       (appkit-loop--data-lane loop) (appkit-loop--send-reserve loop)))
     'busy)
    (t
-    (let ((ticket (appkit-loop--ticket-create
-                   :state 'pending)))
+    (let ((ticket (appkit-loop--ticket-create :state 'pending)))
       (appkit-loop--cancel-scheduled loop)
       (unwind-protect
           (let ((appkit-loop--send-context (cons loop ticket)))

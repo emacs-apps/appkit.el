@@ -14,24 +14,31 @@ are recorded in the model."
   (appkit-app-start
    (appkit-app-type-create
     :name 'topic-test
-    :init (lambda (_context _input) (appkit-next :model nil :render appkit-render-none))
+    :init (lambda (_context _input) (appkit-next
+                                     :model nil
+                                     :render appkit-render-none))
     :update
     (lambda (context model message)
       (pcase message
         (`(publish ,topic ,payload)
-         (appkit-next :model model :render appkit-render-none
-                      :commands (list (appkit-command-publish topic payload))))
+         (appkit-next
+          :model model
+          :render appkit-render-none
+          :commands (list (appkit-command-publish topic payload))))
         (`(ask ,payload)
          ;; Reply to the asking Surface, then publish, in one transition.
          (appkit-next
-          :model model :render appkit-render-none
+          :model model
+          :render appkit-render-none
           :commands
           (list (appkit-command-post-message
                  :target (appkit-transition-context-reply-route context)
-                 :message (list 'reply payload) :delivery 'report)
+                 :message (list 'reply payload)
+                 :delivery 'report)
                 (appkit-command-publish 'feed payload))))
-        (_ (appkit-next :model (append model (list message))
-                        :render appkit-render-none))))
+        (_ (appkit-next
+            :model (append model (list message))
+            :render appkit-render-none))))
     :subscribed subscribed)))
 
 (defun appkit-topic-test--surface (app identity subscriptions &optional record)
@@ -42,23 +49,30 @@ every other message with the pass's App read-view revision."
    (appkit-surface-type-create
     :name 'topic-test-surface
     :mode #'special-mode
-    :init (lambda (_context input) (appkit-next :model input :render appkit-render-none))
+    :init (lambda (_context input) (appkit-next
+                                    :model input
+                                    :render appkit-render-none))
     :update
     (lambda (context model message)
       (pcase message
         (`(set ,key ,value)
-         (appkit-next :model (plist-put (copy-sequence model) key value)
-                      :render appkit-render-none))
+         (appkit-next
+          :model (plist-put (copy-sequence model) key value)
+          :render appkit-render-none))
         ('publish
-         (appkit-next :model model :render appkit-render-none
-                      :commands (list (appkit-command-publish 'feed model))))
+         (appkit-next
+          :model model
+          :render appkit-render-none
+          :commands (list (appkit-command-publish 'feed model))))
         ('ask
          (appkit-next
-          :model model :render appkit-render-none
+          :model model
+          :render appkit-render-none
           :commands
           (list (appkit-command-post-message
                  :target (appkit-transition-context-parent-address context)
-                 :message (list 'ask identity) :delivery 'report
+                 :message (list 'ask identity)
+                 :delivery 'report
                  :reply-correlation identity))))
         (_
          (when record
@@ -66,19 +80,27 @@ every other message with the pass's App read-view revision."
                     (list message
                           (appkit-app-read-view-revision
                            (appkit-transition-context-app-read-view context)))))
-         (appkit-next :model model :render appkit-render-none))))
+         (appkit-next
+          :model model
+          :render appkit-render-none))))
     :subscriptions subscriptions
     :renderer-factory
     (lambda (_surface)
       (appkit-generated-renderer-create
-       :mount #'ignore :merge (lambda (_left right) right)
-       :render #'ignore :recover nil :unmount #'ignore)))
-   :app app :identity identity :input (list :room identity)))
+       :mount #'ignore
+       :merge (lambda (_left right) right)
+       :render #'ignore
+       :recover nil
+       :unmount #'ignore)))
+   :app app
+   :identity identity
+   :input (list :room identity)))
 
 (defun appkit-topic-test--level (topic)
   "Return a level subscription to TOPIC delivering `(changed PAYLOAD)'."
-  (appkit-subscription-create :topic topic
-                              :notify (lambda (payload) (list 'changed payload))))
+  (appkit-subscription-create
+   :topic topic
+   :notify (lambda (payload) (list 'changed payload))))
 
 (defun appkit-topic-test--room (model)
   "Follow MODEL's current room."
@@ -133,7 +155,9 @@ every other message with the pass's App read-view revision."
              app 'a
              (lambda (_model)
                (list (appkit-subscription-create
-                      :topic 'events :delivery 'lossless :pending-limit 2
+                      :topic 'events
+                      :delivery 'lossless
+                      :pending-limit 2
                       :notify (lambda (payload) (list 'event payload))
                       :resync (lambda () '(resync)))))
              (lambda (entry) (push entry log)))))
@@ -226,13 +250,20 @@ every other message with the pass's App read-view revision."
   (should-error
    (appkit-open-generated-surface
     (appkit-surface-type-create
-     :name 'standalone :mode #'special-mode
-     :init (lambda (_c _i) (appkit-next :model nil :render appkit-render-none))
-     :update (lambda (_c model _m) (appkit-next :model model :render appkit-render-none))
+     :name 'standalone
+     :mode #'special-mode
+     :init (lambda (_c _i) (appkit-next
+                            :model nil
+                            :render appkit-render-none))
+     :update (lambda (_c model _m) (appkit-next
+                                    :model model
+                                    :render appkit-render-none))
      :subscriptions (lambda (_model) nil)
      :renderer-factory
      (lambda (_s) (appkit-generated-renderer-create
-                   :mount #'ignore :merge (lambda (_l r) r) :render #'ignore
+                   :mount #'ignore
+                   :merge (lambda (_l r) r)
+                   :render #'ignore
                    :unmount #'ignore))))))
 
 (provide 'appkit-topic-test)

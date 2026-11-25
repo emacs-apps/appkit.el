@@ -107,8 +107,7 @@
     (let* ((cancelled nil)
            (delivered nil)
            (compose (current-buffer))
-           (owner (appkit-compose-submission-begin
-                   :cancel-function (lambda () (setq cancelled t))))
+           (owner (appkit-compose-submission-begin :cancel-function (lambda () (setq cancelled t))))
            (callback (appkit-compose-operation-callback
                       owner (lambda (value)
                               (setq delivered (list value (current-buffer)))))))

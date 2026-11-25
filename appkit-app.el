@@ -282,7 +282,7 @@ the caller then opens a fresh Surface on the detached buffer."
 
 (cl-defun appkit-app-start
     (type &key input identity
-          (max-active-effects 32) (max-sources 32) (surface-limit 32))
+     (max-active-effects 32) (max-sources 32) (surface-limit 32))
   "Start a UI-free App of TYPE with INPUT and return it.
 
 IDENTITY defaults to a fresh opaque symbol. MAX-ACTIVE-EFFECTS,

@@ -116,9 +116,13 @@
           (surface
            (appkit-surface-test--type
             :init (lambda (_context input)
-                    (appkit-next :model input :render appkit-render-none))
+                    (appkit-next
+                     :model input
+                     :render appkit-render-none))
             :update (lambda (_context model _message)
-                      (appkit-next :model model :render appkit-render-none))
+                      (appkit-next
+                       :model model
+                       :render appkit-render-none))
             :renderer-factory
             (lambda (_surface)
               (appkit-surface-test--renderer #'ignore))))
@@ -177,7 +181,7 @@ KEY.  CANCEL-ERROR makes physical cleanup fail after recording the attempt."
 
 (ert-deftest appkit-surface-initializes-mode-before-attachment ()
   (let (events init-mode init-owner init-ready init-send-condition surface
-               (update-count 0))
+        (update-count 0))
     (unwind-protect
         (progn
           (setq surface
@@ -193,11 +197,15 @@ KEY.  CANCEL-ERROR makes physical cleanup fail after recording the attempt."
                           (condition-case condition
                               (appkit-surface-send init-owner 'too-early)
                             ((error quit) condition)))
-                    (appkit-next :model input :render 'initial))
+                    (appkit-next
+                     :model input
+                     :render 'initial))
                   :update
                   (lambda (_context model _message)
                     (setq update-count (1+ update-count))
-                    (appkit-next :model model :render appkit-render-none))
+                    (appkit-next
+                     :model model
+                     :render appkit-render-none))
                   :renderer-factory
                   (lambda (_surface)
                     (appkit-surface-test--renderer
@@ -224,7 +232,9 @@ KEY.  CANCEL-ERROR makes physical cleanup fail after recording the attempt."
                 (appkit-open-generated-surface
                  (appkit-surface-test--type
                   :init (lambda (_surface _input)
-                          (appkit-next :model nil :render appkit-render-none))
+                          (appkit-next
+                           :model nil
+                           :render appkit-render-none))
                   :update
                   (lambda (_surface model message)
                     (appkit-next
@@ -251,10 +261,14 @@ KEY.  CANCEL-ERROR makes physical cleanup fail after recording the attempt."
                 (appkit-open-generated-surface
                  (appkit-surface-test--type
                   :init (lambda (_surface _input)
-                          (appkit-next :model 'initial :render appkit-render-none))
+                          (appkit-next
+                           :model 'initial
+                           :render appkit-render-none))
                   :update
                   (lambda (_surface _model _message)
-                    (appkit-next :model 'changed :render appkit-render-none))
+                    (appkit-next
+                     :model 'changed
+                     :render appkit-render-none))
                   :renderer-factory
                   (lambda (_surface)
                     (appkit-surface-test--renderer
@@ -273,10 +287,14 @@ KEY.  CANCEL-ERROR makes physical cleanup fail after recording the attempt."
                 (appkit-open-generated-surface
                  (appkit-surface-test--type
                   :init (lambda (_surface _input)
-                          (appkit-next :model 'initial :render appkit-render-none))
+                          (appkit-next
+                           :model 'initial
+                           :render appkit-render-none))
                   :update
                   (lambda (_surface _model message)
-                    (appkit-next :model message :render 'render))
+                    (appkit-next
+                     :model message
+                     :render 'render))
                   :renderer-factory
                   (lambda (_surface)
                     (appkit-surface-test--renderer
@@ -300,10 +318,14 @@ KEY.  CANCEL-ERROR makes physical cleanup fail after recording the attempt."
                 (appkit-open-generated-surface
                  (appkit-surface-test--type
                   :init (lambda (_surface _input)
-                          (appkit-next :model 'initial :render appkit-render-none))
+                          (appkit-next
+                           :model 'initial
+                           :render appkit-render-none))
                   :update
                   (lambda (_surface _model message)
-                    (appkit-next :model message :render 'render))
+                    (appkit-next
+                     :model message
+                     :render 'render))
                   :renderer-factory
                   (lambda (_surface)
                     (appkit-surface-test--renderer
@@ -333,7 +355,9 @@ KEY.  CANCEL-ERROR makes physical cleanup fail after recording the attempt."
                 (appkit-open-generated-surface
                  (appkit-surface-test--type
                   :init (lambda (_surface _input)
-                          (appkit-next :model 'initial :render appkit-render-none))
+                          (appkit-next
+                           :model 'initial
+                           :render appkit-render-none))
                   :update
                   (lambda (_surface _model _message)
                     (appkit-next-reject 'not-allowed))
@@ -356,9 +380,13 @@ KEY.  CANCEL-ERROR makes physical cleanup fail after recording the attempt."
      (appkit-open-generated-surface
       (appkit-surface-test--type
        :init (lambda (_surface _input)
-               (appkit-next :model nil :render appkit-render-none))
+               (appkit-next
+                :model nil
+                :render appkit-render-none))
        :update (lambda (_surface model _message)
-                 (appkit-next :model model :render appkit-render-none))
+                 (appkit-next
+                  :model model
+                  :render appkit-render-none))
        :renderer-factory
        (lambda (_surface)
          (appkit-generated-renderer-create
@@ -379,9 +407,13 @@ KEY.  CANCEL-ERROR makes physical cleanup fail after recording the attempt."
           (appkit-open-generated-surface
            (appkit-surface-test--type
             :init (lambda (_surface _input)
-                    (appkit-next :model nil :render appkit-render-none))
+                    (appkit-next
+                     :model nil
+                     :render appkit-render-none))
             :update (lambda (_surface model _message)
-                      (appkit-next :model model :render appkit-render-none))
+                      (appkit-next
+                       :model model
+                       :render appkit-render-none))
             :renderer-factory
             (lambda (_surface)
               (appkit-surface-test--renderer
@@ -399,10 +431,14 @@ KEY.  CANCEL-ERROR makes physical cleanup fail after recording the attempt."
                 (appkit-open-generated-surface
                  (appkit-surface-test--type
                   :init (lambda (_surface _input)
-                          (appkit-next :model nil :render appkit-render-none))
+                          (appkit-next
+                           :model nil
+                           :render appkit-render-none))
                   :update
                   (lambda (_surface model message)
-                    (appkit-next :model (cons message model) :render 'full))
+                    (appkit-next
+                     :model (cons message model)
+                     :render 'full))
                   :renderer-factory
                   (lambda (_surface)
                     (appkit-surface-test--renderer
@@ -430,7 +466,9 @@ KEY.  CANCEL-ERROR makes physical cleanup fail after recording the attempt."
              :commands (list (appkit-command-start-effect effect))))
           :update
           (lambda (_surface model _message)
-            (appkit-next :model model :render appkit-render-none))
+            (appkit-next
+             :model model
+             :render appkit-render-none))
           :renderer-factory
           (lambda (_surface)
             (appkit-surface-test--renderer record))))
@@ -452,7 +490,9 @@ KEY.  CANCEL-ERROR makes physical cleanup fail after recording the attempt."
          (appkit-surface-test--type
           :init
           (lambda (_surface _input)
-            (appkit-next :model nil :render appkit-render-none))
+            (appkit-next
+             :model nil
+             :render appkit-render-none))
           :update (lambda (_surface _model next) next)
           :renderer-factory
           (lambda (_surface)
@@ -492,7 +532,9 @@ KEY.  CANCEL-ERROR makes physical cleanup fail after recording the attempt."
          (appkit-surface-test--type
           :init
           (lambda (_surface _input)
-            (appkit-next :model 'idle :render appkit-render-none))
+            (appkit-next
+             :model 'idle
+             :render appkit-render-none))
           :update
           (lambda (_surface _model message)
             (pcase message
@@ -502,7 +544,9 @@ KEY.  CANCEL-ERROR makes physical cleanup fail after recording the attempt."
                 :render 'starting
                 :commands (list (appkit-command-start-effect effect))))
               (`(effect-done sync ready)
-               (appkit-next :model 'done :render 'done))))
+               (appkit-next
+                :model 'done
+                :render 'done))))
           :renderer-factory
           (lambda (_surface)
             (appkit-surface-test--renderer record))))
@@ -529,7 +573,9 @@ KEY.  CANCEL-ERROR makes physical cleanup fail after recording the attempt."
          (appkit-surface-test--type
           :init
           (lambda (_surface _input)
-            (appkit-next :model 'idle :render appkit-render-none))
+            (appkit-next
+             :model 'idle
+             :render appkit-render-none))
           :update
           (lambda (_surface _model message)
             (pcase message
@@ -564,7 +610,9 @@ KEY.  CANCEL-ERROR makes physical cleanup fail after recording the attempt."
          (appkit-surface-test--type
           :init
           (lambda (_surface _input)
-            (appkit-next :model 'idle :render appkit-render-none))
+            (appkit-next
+             :model 'idle
+             :render appkit-render-none))
           :update
           (lambda (_surface model message)
             (if (eq message 'start)
@@ -630,7 +678,9 @@ KEY.  CANCEL-ERROR makes physical cleanup fail after recording the attempt."
          (appkit-surface-test--type
           :init
           (lambda (_surface _input)
-            (appkit-next :model nil :render appkit-render-none))
+            (appkit-next
+             :model nil
+             :render appkit-render-none))
           :update
           (lambda (_surface _model key)
             (appkit-next
@@ -673,7 +723,9 @@ KEY.  CANCEL-ERROR makes physical cleanup fail after recording the attempt."
            :start
            (lambda (&rest _arguments)
              (funcall attempt 'starter (appkit-current-surface))
-             (appkit-cancellation-create :kind 'logical :cancel nil))
+             (appkit-cancellation-create
+              :kind 'logical
+              :cancel nil))
            :success (lambda (&rest _arguments) nil)
            :failure (lambda (&rest _arguments) nil))))
     (appkit-surface-test--with-surface
@@ -689,7 +741,9 @@ KEY.  CANCEL-ERROR makes physical cleanup fail after recording the attempt."
           :update
           (lambda (_context model _message)
             (setq update-count (1+ update-count))
-            (appkit-next :model model :render appkit-render-none))
+            (appkit-next
+             :model model
+             :render appkit-render-none))
           :renderer-factory
           (lambda (leaked)
             (funcall attempt 'factory leaked)
@@ -788,10 +842,14 @@ KEY.  CANCEL-ERROR makes physical cleanup fail after recording the attempt."
                  (appkit-surface-test--type
                   :init
                   (lambda (_context input)
-                    (appkit-next :model input :render appkit-render-none))
+                    (appkit-next
+                     :model input
+                     :render appkit-render-none))
                   :update
                   (lambda (_context model _message)
-                    (appkit-next :model model :render appkit-render-none))
+                    (appkit-next
+                     :model model
+                     :render appkit-render-none))
                   :renderer-factory
                   (lambda (_surface)
                     (appkit-surface-test--renderer
@@ -830,11 +888,15 @@ KEY.  CANCEL-ERROR makes physical cleanup fail after recording the attempt."
          (appkit-surface-test--type
           :init
           (lambda (_context input)
-            (appkit-next :model input :render appkit-render-none))
+            (appkit-next
+             :model input
+             :render appkit-render-none))
           :update
           (lambda (_context model _message)
             (setq seen-buffer (current-buffer))
-            (appkit-next :model model :render appkit-render-none))
+            (appkit-next
+             :model model
+             :render appkit-render-none))
           :renderer-factory
           (lambda (_surface)
             (appkit-surface-test--renderer #'ignore))))
@@ -856,7 +918,9 @@ KEY.  CANCEL-ERROR makes physical cleanup fail after recording the attempt."
                  (appkit-surface-test--type
                   :init
                   (lambda (_context input)
-                    (appkit-next :model input :render appkit-render-none))
+                    (appkit-next
+                     :model input
+                     :render appkit-render-none))
                   :update
                   (lambda (_context model message)
                     (push message messages)
@@ -899,7 +963,9 @@ KEY.  CANCEL-ERROR makes physical cleanup fail after recording the attempt."
                  (appkit-surface-test--type
                   :init
                   (lambda (_context input)
-                    (appkit-next :model input :render appkit-render-none))
+                    (appkit-next
+                     :model input
+                     :render appkit-render-none))
                   :update
                   (lambda (_context model message)
                     (push message messages)

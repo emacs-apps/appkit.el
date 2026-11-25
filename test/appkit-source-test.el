@@ -63,7 +63,9 @@
         :payload payload
         :result-mapper #'appkit-source-test--intent-message))))
     ('tick
-     (appkit-next :model model :render appkit-render-none))
+     (appkit-next
+      :model model
+      :render appkit-render-none))
     (_ (appkit-next-reject 'unsupported))))
 
 (ert-deftest appkit-source-emits-closes-once-and-keeps-terminal-tombstone ()
@@ -192,13 +194,17 @@
             :mode #'special-mode
             :init
             (lambda (_context _input)
-              (appkit-next :model 'surface :render 'initial))
+              (appkit-next
+               :model 'surface
+               :render 'initial))
             :update
             (lambda (_context model message)
               (pcase message
                 (`(source-event ,value)
                  (push (list 'event value) events)
-                 (appkit-next :model model :render appkit-render-none))
+                 (appkit-next
+                  :model model
+                  :render appkit-render-none))
                 (_ (appkit-next-reject 'unsupported))))
             :sources
             (lambda (_model)

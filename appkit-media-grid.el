@@ -20,7 +20,11 @@ IMAGE is a prepared image descriptor, or nil to display FALLBACK text.
 ACTION is a zero-argument function; PROPERTIES and HELP-ECHO describe the
 inserted cell, including padding below shorter images.  Descriptors can be
 reused: each grid insertion creates fresh slice occurrences."
-  image fallback action properties help-echo)
+  image
+  fallback
+  action
+  properties
+  help-echo)
 
 (defun appkit-media-grid--prepare-cell (cell)
   "Return (ROWS . IMAGE-OR-PADDING) for CELL without decoding its pixels.

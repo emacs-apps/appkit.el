@@ -128,8 +128,8 @@ alignment spacer; subsequent spacers already include that offset."
 
 (cl-defun appkit-geometry-display-space
     (&key (columns nil columns-p)
-          (pixels nil pixels-p)
-          (align-to nil align-to-p))
+     (pixels nil pixels-p)
+     (align-to nil align-to-p))
   "Return one display-only space sized by COLUMNS, PIXELS, or ALIGN-TO."
   (unless (= 1 (length (delq nil (list columns-p pixels-p align-to-p))))
     (error "Appkit display space requires exactly one sizing argument"))
@@ -157,8 +157,7 @@ alignment spacer; subsequent spacers already include that offset."
           (if (and (frame-live-p frame) (display-graphic-p frame))
               (list (appkit-geometry-columns-pixel-width target window))
             target)))
-    (insert (appkit-geometry-display-space
-             :align-to align-to))))
+    (insert (appkit-geometry-display-space :align-to align-to))))
 
 (defun appkit-geometry-window-width (&optional window margin-columns)
   "Return usable columns for WINDOW, reserving MARGIN-COLUMNS at the right."

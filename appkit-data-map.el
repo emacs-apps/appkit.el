@@ -22,18 +22,23 @@
   "Deletion marker in data updates; cannot be stored as a map value.")
 
 (cl-defstruct (appkit-data-map (:constructor appkit-data-map--create)
-                              (:copier nil))
+                               (:copier nil))
   (root nil :read-only t)
   (count 0 :read-only t))
 
 (cl-defstruct (appkit-data--branch (:constructor appkit-data--branch-create))
-  bitmap children edit)
+  bitmap
+  children
+  edit)
 
 (cl-defstruct (appkit-data--entry (:constructor appkit-data--entry-create))
-  (hash nil :read-only t) (key nil :read-only t) (value nil :read-only t))
+  (hash nil :read-only t)
+  (key nil :read-only t)
+  (value nil :read-only t))
 
 (cl-defstruct (appkit-data--collision (:constructor appkit-data--collision-create))
-  (hash nil :read-only t) (entries nil :read-only t))
+  (hash nil :read-only t)
+  (entries nil :read-only t))
 
 (defconst appkit-data-map-empty (appkit-data-map--create)
   "The empty persistent map.  Keys use `equal' and `sxhash-equal'.")
@@ -96,7 +101,8 @@
   (let ((bit (appkit-data--bit hash shift))
         (other-bit (appkit-data--bit other-hash shift)))
     (appkit-data--branch-create
-     :bitmap (logior bit other-bit) :edit edit
+     :bitmap (logior bit other-bit)
+     :edit edit
      :children (if (= bit other-bit)
                    (vector (appkit-data--join node hash other other-hash (+ shift 5) edit))
                  (if (< bit other-bit) (vector node other) (vector other node))))))
@@ -104,16 +110,20 @@
 (defun appkit-data--writable (node edit)
   "Return NODE if owned by EDIT, otherwise a copy of its editable spine."
   (if (eq edit (appkit-data--branch-edit node)) node
-    (appkit-data--branch-create :bitmap (appkit-data--branch-bitmap node)
-                               :children (copy-sequence (appkit-data--branch-children node))
-                               :edit edit)))
+    (appkit-data--branch-create
+     :bitmap (appkit-data--branch-bitmap node)
+     :children (copy-sequence (appkit-data--branch-children node))
+     :edit edit)))
 
 (defun appkit-data--change (node hash key value shift edit)
   "Return NODE after one KEY/VALUE change at SHIFT under EDIT."
   (cond
    ((null node)
     (unless (eq value appkit-data-delete)
-      (appkit-data--entry-create :hash hash :key key :value value)))
+      (appkit-data--entry-create
+       :hash hash
+       :key key
+       :value value)))
    ((appkit-data--branch-p node)
     (let* ((bit (appkit-data--bit hash shift))
            (bitmap (appkit-data--branch-bitmap node))
@@ -143,18 +153,26 @@
     (if (eq value appkit-data-delete) node
       (appkit-data--join
        node (appkit-data--node-hash node)
-       (appkit-data--entry-create :hash hash :key key :value value) hash shift edit)))
+       (appkit-data--entry-create
+        :hash hash
+        :key key
+        :value value) hash shift edit)))
    ((appkit-data--entry-p node)
     (cond
      ((equal key (appkit-data--entry-key node))
       (cond ((eq value appkit-data-delete) nil)
             ((equal value (appkit-data--entry-value node)) node)
-            (t (appkit-data--entry-create :hash hash :key (appkit-data--entry-key node)
-                                         :value value))))
+            (t (appkit-data--entry-create
+                :hash hash
+                :key (appkit-data--entry-key node)
+                :value value))))
      ((eq value appkit-data-delete) node)
      (t (appkit-data--collision-create
-         :hash hash :entries (vector node (appkit-data--entry-create
-                                          :hash hash :key key :value value))))))
+         :hash hash
+         :entries (vector node (appkit-data--entry-create
+                                :hash hash
+                                :key key
+                                :value value))))))
    (t
     (let* ((entries (appkit-data--collision-entries node))
            (index (cl-position key entries :key #'appkit-data--entry-key :test #'equal)))
@@ -162,20 +180,27 @@
        ((null index)
         (if (eq value appkit-data-delete) node
           (appkit-data--collision-create
-           :hash hash :entries (vconcat entries
-                                       (vector (appkit-data--entry-create
-                                                :hash hash :key key :value value))))))
+           :hash hash
+           :entries (vconcat entries
+                             (vector (appkit-data--entry-create
+                                      :hash hash
+                                      :key key
+                                      :value value))))))
        ((eq value appkit-data-delete)
         (if (= (length entries) 2) (aref entries (- 1 index))
           (appkit-data--collision-create
-           :hash hash :entries (appkit-data--splice entries index 1))))
+           :hash hash
+           :entries (appkit-data--splice entries index 1))))
        ((equal value (appkit-data--entry-value (aref entries index))) node)
        (t
         (let ((next (copy-sequence entries)))
           (aset next index (appkit-data--entry-create
-                           :hash hash :key (appkit-data--entry-key (aref entries index))
-                           :value value))
-          (appkit-data--collision-create :hash hash :entries next))))))))
+                            :hash hash
+                            :key (appkit-data--entry-key (aref entries index))
+                            :value value))
+          (appkit-data--collision-create
+           :hash hash
+           :entries next))))))))
 
 (defun appkit-data-map-edit (map changes)
   "Return MAP after applying the (KEY . VALUE) pairs in CHANGES in order.
@@ -198,7 +223,9 @@ Keys and values must be treated as immutable after insertion."
                                    ((eq old appkit-data-absent) 1) (t 0))))))
     (if (eq root (appkit-data-map-root map)) map
       (if (null root) appkit-data-map-empty
-        (appkit-data-map--create :root root :count count)))))
+        (appkit-data-map--create
+         :root root
+         :count count)))))
 
 (defun appkit-data-map-set (map key value)
   "Return MAP with KEY associated with VALUE."

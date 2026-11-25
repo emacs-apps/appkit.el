@@ -177,7 +177,8 @@ Move by DY unless nil.  CANCELED marks a window-system-canceled release."
       (insert " tail")
       (appkit-ui-add-fallback-action
        (point-min) (point-max) (lambda () (push 'outer calls))
-       :help-echo "Outer" :properties '(fallback-owner outer))
+       :help-echo "Outer"
+       :properties '(fallback-owner outer))
       (should-not (get-text-property inner-start 'fallback-owner))
       (should-not (get-text-property button-start 'fallback-owner))
       (should (equal (get-text-property button-start 'help-echo) "Native"))
@@ -192,7 +193,7 @@ Move by DY unless nil.  CANCELED marks a window-system-canceled release."
            (appkit-ui-test--primary-click (selected-window) position))
           (appkit-ui-test--touch-gesture position))
         (should (equal calls '(native native native inner inner inner
-                                     outer outer outer)))))))
+                               outer outer outer)))))))
 
 (ert-deftest appkit-ui-fallback-respects-overlay-buttons-and-custom-maps ()
   (with-temp-buffer
@@ -527,7 +528,8 @@ Move by DY unless nil.  CANCELED marks a window-system-canceled release."
            (rest "B ")
            (state (appkit-ui-make-prefix-state first rest)))
       (appkit-ui-insert-prefixed-lines state "first\nsecond"
-                                       :face 'italic :prefix-face 'shadow)
+                                       :face 'italic
+                                       :prefix-face 'shadow)
       (appkit-ui-apply-line-prefix (point-min) (point-max) "> " 'success)
       (should (equal (buffer-string) "first\nsecond\n"))
       (should (equal (get-text-property 1 'line-prefix) "> A "))
@@ -558,7 +560,9 @@ Move by DY unless nil.  CANCELED marks a window-system-canceled release."
           (appkit-ui-insert-card
            (lambda (card-prefix)
              (appkit-ui-insert-prefixed-lines card-prefix "one\ntwo"))
-           :prefix prefix :border-face 'shadow :action #'ignore
+           :prefix prefix
+           :border-face 'shadow
+           :action #'ignore
            :properties '(card-owner card))
           '(1 . 9)))
         (should (equal (get-text-property 1 'line-prefix) "A|"))
@@ -682,8 +686,7 @@ Move by DY unless nil.  CANCELED marks a window-system-canceled release."
 
 (ert-deftest appkit-ui-one-line-preview-requires-width-for-display-visual ()
   (let ((preview
-         (appkit-ui-one-line-preview-create
-          :visual (propertize "[image]" 'display '(image :type png)))))
+         (appkit-ui-one-line-preview-create :visual (propertize "[image]" 'display '(image :type png)))))
     (should-error
      (appkit-ui-render-one-line-preview preview 20))))
 

@@ -23,8 +23,9 @@
 (declare-function appkit-surface-send "appkit-surface" (surface message))
 
 (cl-defstruct (appkit-operation-request (:constructor appkit-operation--request-create)
-                                       (:copier nil))
-  (name nil :read-only t) (input nil :read-only t))
+                                        (:copier nil))
+  (name nil :read-only t)
+  (input nil :read-only t))
 
 (defmacro appkit-define-operation (registry name arguments &rest options)
   "Define NAME's named input fields ARGUMENTS and behavior in REGISTRY.
@@ -82,7 +83,9 @@ whether a new request replaces its queued successor."
 All declared fields are required; unknown or duplicate fields signal.
 Children are borrowed immutable values, as in other Appkit data records."
   (appkit-operation--check-input registry name input)
-  (appkit-operation--request-create :name name :input (copy-sequence input)))
+  (appkit-operation--request-create
+   :name name
+   :input (copy-sequence input)))
 
 (defun appkit-operation-input (request field)
   "Read named FIELD from REQUEST."
@@ -93,19 +96,15 @@ Children are borrowed immutable values, as in other Appkit data records."
   (unless (appkit-operation-request-p request)
     (error "Expected a named operation request: %S" request))
   (appkit-operation--check-input registry (appkit-operation-request-name request)
-                                (appkit-operation-request-input request))
+                                 (appkit-operation-request-input request))
   request)
 
 (defun appkit-operation-key (registry request)
   "Return the entry key REGISTRY assigns to named REQUEST."
   (appkit-operation--check-request registry request)
   (funcall (plist-get (appkit-operation--spec
-                      registry (appkit-operation-request-name request)) :key)
+                       registry (appkit-operation-request-name request)) :key)
            request))
-
-
-
-
 
 (defun appkit-operation-submit (registry model target request &optional refresh reply-token)
   "Send REQUEST to TARGET, an App or, with REPLY-TOKEN, a Surface.
@@ -130,17 +129,20 @@ Completion returns (appkit-operation-completed TOKEN REQUEST VALUE REASON)."
   (pcase message
     (`(appkit-operation-send ,request ,refresh ,reply-token)
      (appkit-next
-      :model model :render appkit-render-none
+      :model model
+      :render appkit-render-none
       :commands (list (appkit-command-post-message
                        :target (appkit-transition-context-parent-address context)
                        :message (list 'appkit-operation request refresh reply-token)
-                       :reply-correlation (make-symbol "appkit-operation") :delivery 'report))))))
+                       :reply-correlation (make-symbol "appkit-operation")
+                       :delivery 'report))))))
 
 (defun appkit-operation--effect (registry model request key refresh step)
   "Fetch STEP of REQUEST from the immutable MODEL captured at admission."
   (let ((spec (appkit-operation--spec registry (appkit-operation-request-name request))))
     (appkit-effect-create
-     :key (cons 'appkit-operation key) :input (list request key step)
+     :key (cons 'appkit-operation key)
+     :input (list request key step)
      :start
      (lambda (_context _input _observe resolve reject)
        (let ((cancel
@@ -148,7 +150,8 @@ Completion returns (appkit-operation-completed TOKEN REQUEST VALUE REASON)."
                   (funcall (plist-get spec :fetch) model refresh resolve reject step)
                 ((error quit) (funcall reject nil (error-message-string condition)) nil))))
          (appkit-cancellation-create
-          :kind 'logical :cancel (lambda () (when (functionp cancel) (funcall cancel))))))
+          :kind 'logical
+          :cancel (lambda () (when (functionp cancel) (funcall cancel))))))
      :success (lambda (input raw) (list 'appkit-operation-result input raw nil))
      :failure (lambda (input _body reason) (list 'appkit-operation-result input nil reason)))))
 
@@ -172,7 +175,7 @@ Completion returns (appkit-operation-completed TOKEN REQUEST VALUE REASON)."
                        (appkit-operation--replies
                         (cons (cadr (plist-get entry :queued)) (plist-get entry :waiters))
                         nil "Data invalidated") (list (appkit-command-cancel-effect (cons 'appkit-operation key))
-                        (appkit-command-publish topic key))))
+                                                      (appkit-command-publish topic key))))
          (push (cons key (if keep (appkit-data-with entry (() :pending nil :waiters nil :queued nil :remaining nil))
                            appkit-data-delete)) changes)))
      (appkit-data-get model :operations))
@@ -287,7 +290,10 @@ MODEL contains an :operations map.  Prepare and commit functions return
                                         :target (appkit-transition-context-owner-address context)
                                         :delivery 'report
                                         :message (list 'appkit-operation next 'join nil)))))))))))
-        (appkit-next :model model :render appkit-render-none :commands commands)))))
+        (appkit-next
+         :model model
+         :render appkit-render-none
+         :commands commands)))))
 
 (provide 'appkit-operation)
 ;;; appkit-operation.el ends here

@@ -16,7 +16,9 @@
 
 (ert-deftest appkit-next-requires-explicit-render-disposition ()
   (should-error (appkit-next :model 'model) :type 'error)
-  (let ((next (appkit-next :model 'model :render nil)))
+  (let ((next (appkit-next
+               :model 'model
+               :render nil)))
     (should (appkit-next-p next))
     (should-not (appkit-next-render next))))
 
@@ -99,8 +101,6 @@
         (should-not (appkit-command-work-effects work))
         (should-not (appkit-command-work-posts work))
         (should-not (appkit-command-work-source-intents work))))))
-
-
 
 (ert-deftest appkit-next-rejection-is-not-a-loop-result ()
   (let ((result (appkit-next-reject 'not-allowed)))

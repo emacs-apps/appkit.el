@@ -63,8 +63,8 @@
 
 (cl-defun appkit-compose-edit-buffer
     (owner initial-content
-           &key mode buffer-name display-action validation-function
-           header-line)
+     &key mode buffer-name display-action validation-function
+     header-line)
   "Edit INITIAL-CONTENT in a temporary buffer owned by OWNER.
 
 MODE is an interactive major-mode function and defaults to `text-mode'.

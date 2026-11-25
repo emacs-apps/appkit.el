@@ -103,7 +103,8 @@
 (cl-defstruct (appkit-effect--scoped-message
                (:constructor appkit-effect--scoped-message-create)
                (:copier nil))
-  scope payload)
+  scope
+  payload)
 
 (declare-function appkit-routing--report-request "appkit-routing"
                   (scope target message outcome &optional reason correlation))
@@ -123,7 +124,7 @@
 
 (cl-defun appkit-effect-create
     (&key key input start observe observation-policy observation-pending-limit
-          success failure (cancellation-requirement 'logical) (lifetime 'effect))
+     success failure (cancellation-requirement 'logical) (lifetime 'effect))
   "Create one finite Effect specification.
 
 START receives an opaque context, INPUT, and observe/resolve/reject gates.
@@ -291,8 +292,7 @@ MAX-ACTIVE defaults to 32 and bounds the keyed instance registry."
         ((loop (appkit-effect--runtime-loop runtime))
          (outcome
           (appkit-loop--post-control-addressed loop
-                                               (appkit-effect--delivery-create
-                                                :runtime runtime)
+                                               (appkit-effect--delivery-create :runtime runtime)
                                                (appkit-loop-incarnation
                                                 loop))))
       (pcase outcome

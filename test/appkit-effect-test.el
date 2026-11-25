@@ -15,7 +15,7 @@
 
 (cl-defun appkit-effect-test--make-harness
     (&key (mailbox-capacity 16) (control-capacity 16) (message-limit 16)
-          (max-active 8) client-update on-fault)
+     (max-active 8) client-update on-fault)
   "Create a loop and Effect runtime controlled by CLIENT-UPDATE."
   (let (runtime loop harness)
     (setq loop
@@ -66,7 +66,7 @@
 
 (cl-defun appkit-effect-test--spec
     (key start &key (input key) observe observation-policy pending-limit
-         success failure (cancellation-requirement 'logical))
+     success failure (cancellation-requirement 'logical))
   "Create a test Effect under KEY using START and mapper overrides."
   (appkit-effect-create
    :key key

@@ -21,11 +21,11 @@
                      (if reject-commit
                          (appkit-next-reject reject-commit)
                        (appkit-next
-                      :model (cons message model) :render appkit-render-none
-                      :commands
-                      (list (appkit-command-post-message
-                             :target (appkit-transition-context-reply-route context)
-                             :message (list 'committed message) :delivery 'report))))))))
+                        :model (cons message model) :render appkit-render-none
+                        :commands
+                        (list (appkit-command-post-message
+                               :target (appkit-transition-context-reply-route context)
+                               :message (list 'committed message) :delivery 'report))))))))
            (setq surface
                  (appkit-open-generated-surface
                   (appkit-surface-type-create
@@ -193,7 +193,8 @@
                 runtime (appkit-effect-runtime-create loop 1))
           (cl-flet ((spec (key)
                       (appkit-effect-create
-                       :key key :lifetime 'request
+                       :key key
+                       :lifetime 'request
                        :start (lambda (_context _input _observe resolve _reject)
                                 (funcall resolve 'done) nil)
                        :success (lambda (_input result) result)

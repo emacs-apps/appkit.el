@@ -241,7 +241,7 @@ stale visible edge."
 
 (cl-defun appkit-scroll-observer-install
     (surface &key start-boundary-function end-boundary-function
-             start-function end-function visibility-function)
+     start-function end-function visibility-function)
   "Install and return a window-edge observer owned by SURFACE.
 
 START-BOUNDARY-FUNCTION and END-BOUNDARY-FUNCTION run in SURFACE's buffer and
@@ -377,7 +377,9 @@ Only changes to the visible set matter, not window or frame traversal order."
                    (puthash value t previous))
                  (funcall function surface))))))
       (appkit-scroll-observer-install
-       surface :start-function check :visibility-function check))))
+       surface
+       :start-function check
+       :visibility-function check))))
 
 (provide 'appkit-scroll)
 

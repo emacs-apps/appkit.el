@@ -45,8 +45,11 @@
             (funcall action 1 "accept")
             (should (= 1 accepted))
             (should (equal closed '(1)))
-            (appkit-call-publish 'client "account" 1 :peer "Sam" :app-name "Example"
-                                 :media 'video :state 'answering)
+            (appkit-call-publish 'client "account" 1
+                                 :peer "Sam"
+                                 :app-name "Example"
+                                 :media 'video
+                                 :state 'answering)
             (should (equal closed '(2 1)))
             (funcall (plist-get (car notifications) :on-action) 2 "accept")
             (should (= 1 accepted))))))))
@@ -61,8 +64,12 @@
                  (lambda (id) (push id closed))))
         (cl-flet ((invite (id notify)
                     (appkit-call-publish
-                     'client "work" id :app-name "Client" :peer id :media 'audio
-                     :state 'incoming :notify notify
+                     'client "work" id
+                     :app-name "Client"
+                     :peer id
+                     :media 'audio
+                     :state 'incoming
+                     :notify notify
                      :actions (list (cons 'accept (lambda () (setq answered id)))))))
           (invite "one" t)
           (invite "two" t)
@@ -87,8 +94,12 @@
       (dolist (key '((alpha "a") (alpha "b") (beta "a")))
         (let ((owner key))
           (appkit-call-publish
-           (car owner) (cadr owner) "1" :app-name "Client" :peer "Sam" :media 'audio
-           :state 'incoming :actions (list (cons 'accept (lambda () (push owner answered)))))))
+           (car owner) (cadr owner) "1"
+           :app-name "Client"
+           :peer "Sam"
+           :media 'audio
+           :state 'incoming
+           :actions (list (cons 'accept (lambda () (push owner answered)))))))
       (cl-letf (((symbol-function 'completing-read)
                  (lambda (_ choices &rest _) (should (= (length choices) 3)) (caar choices))))
         (call-interactively #'appkit-call-accept)

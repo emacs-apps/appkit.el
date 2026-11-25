@@ -154,7 +154,6 @@
       (should (string-match-p " loading " delimiter)))
     (appkit-chat-history-loading-set nil)))
 
-
 (ert-deftest appkit-chat-history-delimiter-embeds-activity-without-growing ()
   (with-temp-buffer
     (appkit-chat-history-reset-state)

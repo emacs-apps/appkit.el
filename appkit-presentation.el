@@ -96,7 +96,7 @@ ANCHOR-PROPERTY, PRESERVE-WINDOW-START, and AFTER-RESTORE are forwarded to
 
 (cl-defun appkit-presentation-insert-label-line
     (label &key prefix suffix icon-inserter icon-separator
-           face line-properties help-echo mouse-face)
+     face line-properties help-echo mouse-face)
   "Insert LABEL as one styled line.
 
 PREFIX, SUFFIX, ICON-INSERTER, ICON-SEPARATOR, FACE, LINE-PROPERTIES,
@@ -140,7 +140,7 @@ HELP-ECHO, and MOUSE-FACE customize its presentation and interaction."
 
 (defface appkit-presentation-action-button
   '((t :inherit mode-line-inactive :weight semi-bold
-       :box (:line-width -1 :style released-button)))
+     :box (:line-width -1 :style released-button)))
   "Primary action buttons on a profile card."
   :group 'appkit)
 

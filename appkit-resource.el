@@ -32,7 +32,9 @@
   "A presentation VALUE with RELEASE owned by its last broker interest.
 A loader may pass this wrapper to its success callback.  RELEASE is called
 once after all interests detach, including for a stale or late completion."
-  value release claimed-p)
+  value
+  release
+  claimed-p)
 
 (cl-defstruct (appkit-resource-demand
                (:constructor appkit-resource-demand-create)
@@ -898,14 +900,16 @@ beyond the idle limit.  Any other entry is released at once."
 (cl-defstruct (appkit-resource-presentation
                (:constructor appkit-resource--presentation-create))
   "Acquired SOURCE with lazily memoized presentation variants."
-  source variants)
+  source
+  variants)
 
 (defun appkit-resource-presentation-create (source release)
   "Wrap SOURCE in a Resource value with shared presentation variants.
 RELEASE receives each retained variant after the broker's final interest
 detaches.  Network acquisition and consumer ownership remain in the broker."
   (let ((presentation (appkit-resource--presentation-create
-                       :source source :variants (make-hash-table :test #'equal))))
+                       :source source
+                       :variants (make-hash-table :test #'equal))))
     (appkit-resource-value-create
      :value presentation
      :release (lambda ()
@@ -920,7 +924,7 @@ so an unavailable decoder or display can recover on a later render."
   (let ((cache (appkit-resource-presentation-variants presentation)))
     (or (gethash variant cache)
         (when-let* ((value (funcall constructor
-                                   (appkit-resource-presentation-source presentation))))
+                                    (appkit-resource-presentation-source presentation))))
           (puthash variant value cache)))))
 
 (cl-defun appkit-resource-rows-result
@@ -938,15 +942,15 @@ Resource keys and interested rows are deduplicated in the returned result."
     (unless (eq visible-keys t)
       (dolist (key visible-keys) (puthash key t visible)))
     (cl-labels ((include (key row demand)
-                 (when (or (gethash key interests) (null budget)
-                           (< (hash-table-count interests) budget))
-                   (unless (gethash key interests) (push key order))
-                   (cl-pushnew row (gethash key interests) :test #'equal)
-                   (when demand
-                     (let ((existing (gethash key demands)))
-                       (when (and existing (not (equal existing demand)))
-                         (error "Rows disagree on resource demand %S" key))
-                       (unless existing (puthash key demand demands)))))))
+                  (when (or (gethash key interests) (null budget)
+                            (< (hash-table-count interests) budget))
+                    (unless (gethash key interests) (push key order))
+                    (cl-pushnew row (gethash key interests) :test #'equal)
+                    (when demand
+                      (let ((existing (gethash key demands)))
+                        (when (and existing (not (equal existing demand)))
+                          (error "Rows disagree on resource demand %S" key))
+                        (unless existing (puthash key demand demands)))))))
       (when update
         (unless (eq (appkit-resource-interest-update-mode update) 'replace)
           (error "Combining row resources requires replacement interests"))
@@ -965,13 +969,14 @@ Resource keys and interested rows are deduplicated in the returned result."
             (include (appkit-resource-demand-key demand) (car entry) demand)))))
     (appkit-render-result-create
      :resource-demands (delq nil (mapcar (lambda (key) (gethash key demands))
-                                        (nreverse order)))
+                                         (nreverse order)))
      :resource-interest-update
      (appkit-resource-interest-update-create
       :mode 'replace
       :entries (mapcar (lambda (key)
                          (appkit-resource-interest-create
-                          :key key :row-keys (nreverse (gethash key interests))))
+                          :key key
+                          :row-keys (nreverse (gethash key interests))))
                        (hash-table-keys interests))))))
 
 (provide 'appkit-resource)

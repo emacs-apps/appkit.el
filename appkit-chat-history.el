@@ -32,13 +32,21 @@
 KNOWN-P is nil until a page or live entry establishes edges.  A nil
 FIRST-KEY leaves the older edge unbounded; a nil LAST-KEY attaches the window
 to the live edge.  EMPTY-P marks an authoritative empty conversation."
-  known-p empty-p older-loaded-p first-key last-key stalled-newer-key)
+  known-p
+  empty-p
+  older-loaded-p
+  first-key
+  last-key
+  stalled-newer-key)
 
 (defconst appkit-chat-window-unknown (appkit-chat-window--create)
   "The window before anything is known.")
 
 (defconst appkit-chat-window-empty
-  (appkit-chat-window--create :known-p t :empty-p t :older-loaded-p t)
+  (appkit-chat-window--create
+   :known-p t
+   :empty-p t
+   :older-loaded-p t)
   "An authoritative empty window attached to the live edge.
 Strict slicing returns no entries even if a cache holds unrelated islands.")
 
@@ -66,7 +74,10 @@ stall recorded at the old one."
 Any other WINDOW is returned unchanged.  The seeded window stays attached to
 the live edge and keeps the fact that nothing older exists."
   (if (appkit-chat-window-empty-p window)
-      (appkit-chat-window--create :known-p t :older-loaded-p t :first-key key)
+      (appkit-chat-window--create
+       :known-p t
+       :older-loaded-p t
+       :first-key key)
     window))
 
 (defun appkit-chat-window-with-older-loaded (window value)
@@ -167,7 +178,7 @@ paging while its composer is in use."
 
 (cl-defun appkit-chat-window-delimiter
     (window loading width &key loading-text (activity-text nil activity-supplied-p)
-            (complete-character ?─) (partial-character ?·) (face 'shadow))
+     (complete-character ?─) (partial-character ?·) (face 'shadow))
   "Return a passive WIDTH-column delimiter for WINDOW.
 COMPLETE-CHARACTER fills a known window attached to the live edge,
 PARTIAL-CHARACTER anything else.  While LOADING, show LOADING-TEXT.

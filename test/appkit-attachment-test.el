@@ -39,7 +39,8 @@
         file)
     (with-current-buffer buffer
       (let ((attachment (appkit-attachment-from-bytes
-                         appkit-attachment-test--png ".png" :name "paste.png")))
+                         appkit-attachment-test--png ".png"
+                         :name "paste.png")))
         (setq file (appkit-attachment-file attachment))
         (insert "look ")
         (appkit-attachment-insert attachment)

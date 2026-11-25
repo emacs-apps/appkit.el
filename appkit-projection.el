@@ -105,7 +105,7 @@ its Generated Renderer mutation boundary."
 
 (cl-defun appkit-projection-project
     (entries key-function &key context-function dependencies-function
-             (row-function #'appkit-projection-row-create))
+     (row-function #'appkit-projection-row-create))
   "Project ENTRIES into protocol-independent rows using KEY-FUNCTION.
 
 CONTEXT-FUNCTION receives the previous and current entry.  DEPENDENCIES-FUNCTION
@@ -325,8 +325,8 @@ keys to projected replacement keys while preserving EWOC node identity."
 
 (cl-defun appkit-projection-sync
     (surface projection rows
-             &key header footer force-keys changed-dependencies rekeys
-             (position 'preserve) (reconcile-p t))
+     &key header footer force-keys changed-dependencies rekeys
+     (position 'preserve) (reconcile-p t))
   "Synchronize Renderer PROJECTION in SURFACE with projected ROWS.
 
 HEADER and FOOTER update the generated frame.  FORCE-KEYS redraws retained
@@ -371,9 +371,8 @@ and position without inspecting ROWS."
      :full-p full-p
      :keys
      (delete-dups
- (append (copy-sequence (appkit-projection-change-keys left))
-         (copy-sequence (appkit-projection-change-keys right))))
-
+      (append (copy-sequence (appkit-projection-change-keys left))
+              (copy-sequence (appkit-projection-change-keys right))))
      :resources
      (delete-dups
       (append (copy-sequence (appkit-projection-change-resources left))
@@ -425,11 +424,12 @@ and position without inspecting ROWS."
              (cons (appkit-projection-row-key row)
                    (appkit-projection-row-resource-demands row)))
            rows)
-   t :budget nil))
+   t
+   :budget nil))
 
 (cl-defun appkit-projection-renderer-create
     (&key project-all project-frame printer anchor-property
-          (geometry-mode 'redraw) no-separator-p)
+     (geometry-mode 'redraw) no-separator-p)
   "Create a standard Generated Renderer backed by a keyed projection.
 
 PROJECT-ALL receives Surface, pass-scoped App read view, and committed Surface
@@ -536,7 +536,9 @@ pass-scoped App read view, and one row.  GEOMETRY-MODE is `redraw' or
            (create-cache))
          (render-change
           surface app-read-view model
-          (appkit-projection-change-create :full-p t :frame-p t)
+          (appkit-projection-change-create
+           :full-p t
+           :frame-p t)
           t))
        :unmount
        (lambda (_surface)

@@ -161,7 +161,7 @@
 
 (cl-defun appkit-markup-ui--insert-blocks
     (blocks &key interactive-p link-action object-inserter
-            preformatted-inserter quote-style block-spacing (quote-depth 0))
+     preformatted-inserter quote-style block-spacing (quote-depth 0))
   "Insert normalized BLOCKS under the current rendering policy."
   (cl-loop for block in blocks for first = t then nil do
            (when (and block-spacing (not first))
@@ -261,8 +261,8 @@
 
 (cl-defun appkit-markup-ui-insert-document
     (document &key prefix properties (final-newline-p t) interactive-p
-              link-action object-inserter preformatted-inserter
-              quote-style (block-spacing t))
+     link-action object-inserter preformatted-inserter
+     quote-style (block-spacing t))
   "Insert semantic DOCUMENT at point and return its exact buffer bounds.
 
 PREFIX is applied through `appkit-ui-apply-line-prefix'.  PROPERTIES are outer

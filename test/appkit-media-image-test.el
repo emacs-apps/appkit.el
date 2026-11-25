@@ -64,7 +64,7 @@
   (let ((file (make-temp-file "appkit-short-image-")))
     (unwind-protect
         (dolist (bytes (list "GIF89a" (unibyte-string 137 80 78 71 13 10 26 10)
-                            "RIFF\0\0\0\0WEBPVP8L" "not an image"))
+                             "RIFF\0\0\0\0WEBPVP8L" "not an image"))
           (with-temp-file file
             (set-buffer-multibyte nil)
             (insert bytes))
@@ -119,7 +119,6 @@
               "url(#appkit-avatar-clip)"))
       (should (equal image-properties
                      '(:ascent center :width 21 :height 21))))))
-
 
 (ert-deftest appkit-media-cropped-preview-fills-a-fixed-multiline-box ()
   "Cropped previews should cover one exact box with stable slice metadata."
@@ -424,7 +423,8 @@
           (appkit-media-image-with-resource
            '(image :type png :height (2 . ch) :appkit-media-nslices 2)
            '((url . "https://example.invalid/image"))
-           :animated t :interaction nil))
+           :animated t
+           :interaction nil))
          (snapshot (copy-tree descriptor))
          (keymap (make-sparse-keymap))
          (fallback (propertize "alt" 'keymap keymap 'help-echo "Original action"))
@@ -469,19 +469,19 @@
             (insert (unibyte-string 59)))
           (let* ((image (appkit-media-image-with-resource
                          '(image :type svg :data "<svg/>")
-                         `((file . ,file)) :interaction nil :fit 'cover))
+                         `((file . ,file))
+                         :interaction nil
+                         :fit 'cover))
                  (string (appkit-media-one-line-image-display-string image "gif"))
                  (display-image (cadr (get-text-property 0 'display string))))
             (should (eq (> frames 1) (appkit-media-animated-image-p image)))
             (should (eq (> frames 1) (appkit-media-animated-image-p display-image)))
             (should-not
              (appkit-media-animated-image-p
-              (appkit-media-image-with-resource image `((file . ,file))
-                                                :animated nil)))
+              (appkit-media-image-with-resource image `((file . ,file)) :animated nil)))
             (should
              (appkit-media-animated-image-p
-              (appkit-media-image-with-resource image `((file . ,file))
-                                                :animated t)))
+              (appkit-media-image-with-resource image `((file . ,file)) :animated t)))
             (should (eq (> frames 1) (appkit-media-animated-image-p image)))))
       (delete-file file))))
 
@@ -660,8 +660,8 @@
                   rendered-size)
               (unless image (setq image cold-image))
               (dolist (source (if (eq image cold-image)
-                                 (list image)
-                               (list image cold-image)))
+                                  (list image)
+                                (list image cold-image)))
                 (erase-buffer)
                 (insert (appkit-media-one-line-image-display-string source "▧"))
                 (goto-char (point-min))
@@ -741,7 +741,9 @@
                  (thumbnail (plist-get (cdr image) :appkit-media-thumbnail))
                  (video (appkit-media-image-with-resource
                          image '((file . "/original/video.mp4"))
-                         :kind 'video :autoplay nil :animated nil))
+                         :kind 'video
+                         :autoplay nil
+                         :animated nil))
                  (text (appkit-media-one-line-image-display-string image "[image]"))
                  (video-text (appkit-media-one-line-image-display-string video "[video]"))
                  (canvas (cadr (get-text-property 0 'display text))))
@@ -771,11 +773,13 @@
         (appkit-media--thumbnail-timer nil)
         jobs prepared closed timers)
     (dotimes (index 4)
-      (push (appkit-media--thumbnail-job-create
-             :thumbnail (appkit-media--thumbnail-create
-                         :source (number-to-string index) :width 40 :height 20
-                         :fit 'cover :background "#ffffff"
-                         :poster (list 'image :type 'canvas :width 40 :height 20)))
+      (push (appkit-media--thumbnail-job-create :thumbnail (appkit-media--thumbnail-create
+                                                            :source (number-to-string index)
+                                                            :width 40
+                                                            :height 20
+                                                            :fit 'cover
+                                                            :background "#ffffff"
+                                                            :poster (list 'image :type 'canvas :width 40 :height 20)))
             jobs))
     (setq appkit-media--thumbnail-waiting (copy-sequence jobs))
     (cl-letf (((symbol-function 'video-session-create)
@@ -820,7 +824,6 @@
             (should (= 4 (length prepared)))
             (should-not appkit-media--thumbnail-waiting))
         (dolist (job jobs) (appkit-media--thumbnail-finish job))))))
-
 
 (provide 'appkit-media-image-test)
 

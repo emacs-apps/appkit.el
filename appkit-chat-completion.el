@@ -509,7 +509,7 @@ reader.  The caller must select the owning minibuffer window first."
 
 (cl-defun appkit-chat-completion-read-visual
     (prompt candidates
-            &key category history initial-input default-candidate subscribe)
+     &key category history initial-input default-candidate subscribe)
   "Read one item from a bounded visual CANDIDATES catalog.
 
 Each completion title contains its visible label and hidden search terms.

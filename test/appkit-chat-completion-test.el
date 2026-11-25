@@ -89,8 +89,7 @@
   (with-temp-buffer
     (appkit-chatbuf-install-prompt ">>> ")
     (insert "@chosen")
-    (let ((candidate (appkit-chat-completion-candidate-create
-                      :label "@chosen")))
+    (let ((candidate (appkit-chat-completion-candidate-create :label "@chosen")))
       (should-error
        (appkit-chat-completion-apply-candidate
         "@chosen" candidate
@@ -247,7 +246,7 @@
          seen-prefix)
     (cl-letf (((symbol-function 'completing-read)
                (lambda (_prompt table _predicate _require _initial _history
-                                default)
+                        default)
                  (setq seen-default default)
                  (let* ((metadata (completion-metadata "" table nil))
                         (group-function
@@ -309,9 +308,13 @@
 
 (ert-deftest appkit-chat-completion-visual-reader-replaces-live-catalog ()
   (let* ((old (appkit-chat-completion-candidate-create
-               :label "cat" :search-terms '("feline") :prefix "old "))
+               :label "cat"
+               :search-terms '("feline")
+               :prefix "old "))
          (new (appkit-chat-completion-candidate-create
-               :label "cat" :search-terms '("feline") :prefix "new "))
+               :label "cat"
+               :search-terms '("feline")
+               :prefix "new "))
          (dog (appkit-chat-completion-candidate-create :label "dog"))
          publish loading-overlay
          (detached 0))

@@ -209,7 +209,7 @@
     ;; Companion rendering still consumes one pass-scoped App read view.
     (appkit-surface--app-read-view surface)
     (if-let* ((request
-                (appkit-resource-consume-surface-delivery surface message)))
+               (appkit-resource-consume-surface-delivery surface message)))
         (progn
           (appkit-surface--merge-render surface request)
           (appkit-loop-companion-accept))
@@ -291,7 +291,7 @@ Return the successful Renderer's closed companion result."
 
 (defun appkit-surface--commit-work
     (surface app-read-view model request posts effects source-intents
-             reconcile-sources-p)
+     reconcile-sources-p)
   "Run SURFACE's closed post-commit phases for MODEL and folded work."
   (let ((source-runtime (appkit-surface-source-runtime surface)))
     (when reconcile-sources-p
@@ -425,8 +425,8 @@ Return the successful Renderer's closed companion result."
 
 (cl-defun appkit-open-generated-surface
     (type &key app identity input buffer buffer-name select
-          (max-active-effects 32) (max-sources 32)
-          (max-subscriptions appkit-topic-default-subscription-limit))
+     (max-active-effects 32) (max-sources 32)
+     (max-subscriptions appkit-topic-default-subscription-limit))
   "Create and mount one generated Surface of TYPE.
 
 APP and IDENTITY attach the new Surface to one canonical App and must be

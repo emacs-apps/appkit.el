@@ -11,11 +11,12 @@
   (declare (indent 0) (debug t))
   (cons 'let (cons '((appkit-gateway-test-events nil) (appkit-gateway-test-errors nil) (appkit-gateway-test-states nil) (client (appkit-gateway-create :event-hook 'appkit-gateway-test-events :protocol-error-hook 'appkit-gateway-test-errors :state-hook 'appkit-gateway-test-states :ws 'test-websocket :state 'ready :protocol-version 29 :client-name "gateway" :hello-instance-id "gateway-1" :gateway-instance-id "gateway-1" :capabilities '("account.list") :timeout nil :handshake-timeout nil))) body)))
 
-(ert-deftest appkit-gateway-token-file-matches-server-policy nil
+(ert-deftest appkit-gateway-token-file-matches-server-policy ()
   (let
       ((client
-	(appkit-gateway-create :protocol-version 29 :client-name
-			       "gateway")))
+	(appkit-gateway-create
+         :protocol-version 29
+         :client-name "gateway")))
     (let ((path (make-temp-file "qq-account-token-")))
       (unwind-protect
 	  (progn
@@ -28,11 +29,12 @@
 		      "0123456789abcdef0123456789abcdef"))))
 	(delete-file path)))))
 
-(ert-deftest appkit-gateway-token-file-rejects-weak-secret nil
+(ert-deftest appkit-gateway-token-file-rejects-weak-secret ()
   (let
       ((client
-	(appkit-gateway-create :protocol-version 29 :client-name
-			       "gateway")))
+	(appkit-gateway-create
+         :protocol-version 29
+         :client-name "gateway")))
     (let ((path (make-temp-file "qq-account-token-")))
       (unwind-protect
 	  (progn
@@ -43,11 +45,12 @@
 			    :type 'user-error)))
 	(delete-file path)))))
 
-(ert-deftest appkit-gateway-token-file-rejects-public-mode nil
+(ert-deftest appkit-gateway-token-file-rejects-public-mode ()
   (let
       ((client
-	(appkit-gateway-create :protocol-version 29 :client-name
-			       "gateway")))
+	(appkit-gateway-create
+         :protocol-version 29
+         :client-name "gateway")))
     (skip-unless
      (memq system-type
 	   '(gnu gnu/linux gnu/kfreebsd berkeley-unix darwin cygwin)))
@@ -62,11 +65,12 @@
 			    :type 'user-error)))
 	(delete-file path)))))
 
-(ert-deftest appkit-gateway-send-uses-native-envelope nil
+(ert-deftest appkit-gateway-send-uses-native-envelope ()
   (let
       ((client
-	(appkit-gateway-create :protocol-version 29 :client-name
-			       "gateway")))
+	(appkit-gateway-create
+         :protocol-version 29
+         :client-name "gateway")))
     (appkit-gateway-test-with-state
       (let (wire)
 	(cl-letf
@@ -85,11 +89,12 @@
 	    (should-not (assq 'action decoded))
 	    (should-not (assq 'echo decoded))))))))
 
-(ert-deftest appkit-gateway-request-waits-for-ready nil
+(ert-deftest appkit-gateway-request-waits-for-ready ()
   (let
       ((client
-	(appkit-gateway-create :protocol-version 29 :client-name
-			       "gateway")))
+	(appkit-gateway-create
+         :protocol-version 29
+         :client-name "gateway")))
     (appkit-gateway-test-with-state
       (let (reason sent)
 	(cl-letf (((appkit-gateway--state client) 'authenticating))
@@ -106,11 +111,12 @@
 	    (should
 	     (= 0 (hash-table-count (appkit-gateway--pending client))))))))))
 
-(ert-deftest appkit-gateway-response-completes-exactly-once nil
+(ert-deftest appkit-gateway-response-completes-exactly-once ()
   (let
       ((client
-	(appkit-gateway-create :protocol-version 29 :client-name
-			       "gateway")))
+	(appkit-gateway-create
+         :protocol-version 29
+         :client-name "gateway")))
     (appkit-gateway-test-with-state
       (let (wire result (calls 0))
 	(cl-letf
@@ -146,22 +152,23 @@
                      (setq sent (append sent (list id)))))))
         (dotimes (index 45)
           (setq ids (append ids (list (appkit-gateway-send client "account.list" nil
-                                 (lambda (value) (push (alist-get 'index value) completed)))))))
+                                                           (lambda (value) (push (alist-get 'index value) completed)))))))
         (should (= (length sent) 32))
         (cl-loop for id in ids for index from 0 do
                  (should (gethash id remote))
                  (remhash id remote)
                  (appkit-gateway--dispatch-response client
-                   (list (cons 'id id) (list 'result (cons 'index index)))))
+                                                    (list (cons 'id id) (list 'result (cons 'index index)))))
         (should (equal sent ids))
         (should (equal (nreverse completed) (number-sequence 0 44)))))))
 
 (ert-deftest
-    appkit-gateway-local-retirement-does-not-release-a-wire-slot nil
+    appkit-gateway-local-retirement-does-not-release-a-wire-slot ()
   (let
       ((client
-	(appkit-gateway-create :protocol-version 29 :client-name
-			       "gateway")))
+	(appkit-gateway-create
+         :protocol-version 29
+         :client-name "gateway")))
     (dolist (retirement '(cancel timeout))
       (appkit-gateway-test-with-state
 	(let (sent successes failures)
@@ -215,11 +222,12 @@
 			     '("resource.acquire_url request timed out"))))))))))))
 
 (ert-deftest
-    appkit-gateway-queued-parameters-survive-reentrant-submission nil
+    appkit-gateway-queued-parameters-survive-reentrant-submission ()
   (let
       ((client
-	(appkit-gateway-create :protocol-version 29 :client-name
-			       "gateway")))
+	(appkit-gateway-create
+         :protocol-version 29
+         :client-name "gateway")))
     (appkit-gateway-test-with-state
       (let
 	  ((name (copy-sequence "old")) frames first second third
@@ -273,11 +281,12 @@
 
 (ert-deftest
     appkit-gateway-disconnect-discards-queued-work-before-reconnect
-    nil
+    ()
   (let
       ((client
-	(appkit-gateway-create :protocol-version 29 :client-name
-			       "gateway")))
+	(appkit-gateway-create
+         :protocol-version 29
+         :client-name "gateway")))
     (appkit-gateway-test-with-state
       (let (sent failed late-callback fresh)
 	(cl-letf (((appkit-gateway--max-in-flight-requests client) 1))
@@ -329,11 +338,12 @@
 
 (ert-deftest
     appkit-gateway-write-failure-cleans-queue-even-if-callback-quits
-    nil
+    ()
   (let
       ((client
-	(appkit-gateway-create :protocol-version 29 :client-name
-			       "gateway")))
+	(appkit-gateway-create
+         :protocol-version 29
+         :client-name "gateway")))
     (appkit-gateway-test-with-state
       (let ((writes 0) first queued-failure cleanup quit-seen)
 	(cl-letf
@@ -370,11 +380,12 @@
 	    (should-not (appkit-gateway--ws client))
 	    (should (= writes 2))))))))
 
-(ert-deftest appkit-gateway-error-completes-request nil
+(ert-deftest appkit-gateway-error-completes-request ()
   (let
       ((client
-	(appkit-gateway-create :protocol-version 29 :client-name
-			       "gateway")))
+	(appkit-gateway-create
+         :protocol-version 29
+         :client-name "gateway")))
     (appkit-gateway-test-with-state
       (let (failure body)
 	(cl-letf
@@ -399,11 +410,12 @@
 	    (should (equal (alist-get 'code body) "account_not_found"))
 	    (should-not (gethash id (appkit-gateway--pending client)))))))))
 
-(ert-deftest appkit-gateway-unsolicited-error-has-separate-hook nil
+(ert-deftest appkit-gateway-unsolicited-error-has-separate-hook ()
   (let
       ((client
-	(appkit-gateway-create :protocol-version 29 :client-name
-			       "gateway")))
+	(appkit-gateway-create
+         :protocol-version 29
+         :client-name "gateway")))
     (appkit-gateway-test-with-state
       (let (observed)
 	(add-hook (appkit-gateway--protocol-error-hook client)
@@ -420,11 +432,12 @@
 	(should
 	 (= 0 (hash-table-count (appkit-gateway--pending client))))))))
 
-(ert-deftest appkit-gateway-unsolicited-wire-null-id-is-accepted nil
+(ert-deftest appkit-gateway-unsolicited-wire-null-id-is-accepted ()
   (let
       ((client
-	(appkit-gateway-create :protocol-version 29 :client-name
-			       "gateway")))
+	(appkit-gateway-create
+         :protocol-version 29
+         :client-name "gateway")))
     (appkit-gateway-test-with-state
       (let (observed)
 	(add-hook (appkit-gateway--protocol-error-hook client)
@@ -436,11 +449,12 @@
 	 (equal (alist-get 'code observed) "event_stream_lagged"))
 	(should-not (appkit-gateway-wire-null-p observed))))))
 
-(ert-deftest appkit-gateway-hooks-own-deep-copies nil
+(ert-deftest appkit-gateway-hooks-own-deep-copies ()
   (let
       ((client
-	(appkit-gateway-create :protocol-version 29 :client-name
-			       "gateway")))
+	(appkit-gateway-create
+         :protocol-version 29
+         :client-name "gateway")))
     (appkit-gateway-test-with-state
       (let* ((source (copy-sequence "account-1")))
 	(cl-letf
@@ -456,11 +470,12 @@
 	   `((account_id \, source)))
 	  (should (equal source "account-1")))))))
 
-(ert-deftest appkit-gateway-metadata-accessors-own-strings nil
+(ert-deftest appkit-gateway-metadata-accessors-own-strings ()
   (let
       ((client
-	(appkit-gateway-create :protocol-version 29 :client-name
-			       "gateway")))
+	(appkit-gateway-create
+         :protocol-version 29
+         :client-name "gateway")))
     (appkit-gateway-test-with-state
       (let*
 	  ((instance (copy-sequence "gateway-1"))
@@ -485,11 +500,12 @@
 	  (should (equal capability "account.list"))
 	  (should (equal account-id "account-1")))))))
 
-(ert-deftest appkit-gateway-consumer-hook-error-is-isolated nil
+(ert-deftest appkit-gateway-consumer-hook-error-is-isolated ()
   (let
       ((client
-	(appkit-gateway-create :protocol-version 29 :client-name
-			       "gateway")))
+	(appkit-gateway-create
+         :protocol-version 29
+         :client-name "gateway")))
     (appkit-gateway-test-with-state
       (let (later-called)
 	(add-hook (appkit-gateway--event-hook client)
@@ -524,8 +540,8 @@
         (should (eq (appkit-gateway-state client) 'authenticating))
         (should-not (appkit-gateway-gateway-instance-id client))
         (appkit-gateway--handle-payload client
-          '((kind . "event") (event . "gateway.ready")
-            (data . ((gateway_instance_id . "gateway-42") (accounts . [])))))
+                                        '((kind . "event") (event . "gateway.ready")
+                                          (data . ((gateway_instance_id . "gateway-42") (accounts . [])))))
         (should (eq (appkit-gateway-state client) 'ready))
         (should (equal states '(ready)))
         (should (equal events '("gateway.ready")))))))
@@ -580,16 +596,17 @@
         (dolist (extra '((generation . 7) (future_field . "unknown")))
           (setq timer-started nil)
           (funcall success (cons extra '((protocol_version . 29) (gateway_instance_id . "gateway-42")
-                                        (capabilities . ["account.list"]))))
+                                         (capabilities . ["account.list"]))))
           (should-not timer-started))
         (should (= (length violations) 2))))))
 
 (ert-deftest appkit-gateway-ready-null-is-not-an-empty-account-array
-    nil
+    ()
   (let
       ((client
-	(appkit-gateway-create :protocol-version 29 :client-name
-			       "gateway")))
+	(appkit-gateway-create
+         :protocol-version 29
+         :client-name "gateway")))
     (appkit-gateway-test-with-state
       (cl-letf (((appkit-gateway--state client) 'authenticating))
 	(should-error
@@ -604,11 +621,12 @@
 	 :type 'error)
 	(should (eq (appkit-gateway--state client) 'authenticating))))))
 
-(ert-deftest appkit-gateway-ready-object-is-not-an-account-array nil
+(ert-deftest appkit-gateway-ready-object-is-not-an-account-array ()
   (let
       ((client
-	(appkit-gateway-create :protocol-version 29 :client-name
-			       "gateway")))
+	(appkit-gateway-create
+         :protocol-version 29
+         :client-name "gateway")))
     (appkit-gateway-test-with-state
       (cl-letf (((appkit-gateway--state client) 'authenticating))
 	(dolist (object '(nil ((field . "object"))))
@@ -623,11 +641,12 @@
 	   :type 'error))
 	(should (eq (appkit-gateway--state client) 'authenticating))))))
 
-(ert-deftest appkit-gateway-ready-instance-mismatch-reconnects nil
+(ert-deftest appkit-gateway-ready-instance-mismatch-reconnects ()
   (let
       ((client
-	(appkit-gateway-create :protocol-version 29 :client-name
-			       "gateway")))
+	(appkit-gateway-create
+         :protocol-version 29
+         :client-name "gateway")))
     (appkit-gateway-test-with-state
       (let (reconnect)
 	(cl-letf (((appkit-gateway--state client) 'authenticating))
@@ -656,11 +675,12 @@
 						    error-data))))
 	    (should reconnect)))))))
 
-(ert-deftest appkit-gateway-ready-timeout-is-connection-owned nil
+(ert-deftest appkit-gateway-ready-timeout-is-connection-owned ()
   (let
       ((client
-	(appkit-gateway-create :protocol-version 29 :client-name
-			       "gateway")))
+	(appkit-gateway-create
+         :protocol-version 29
+         :client-name "gateway")))
     (appkit-gateway-test-with-state
       (let*
 	  ((old-owner (list :socket 'old :settled nil))
@@ -677,11 +697,12 @@
 	    (appkit-gateway--ready-timeout client new-owner)
 	    (should reconnect)))))))
 
-(ert-deftest appkit-gateway-stop-never-sends-account-command nil
+(ert-deftest appkit-gateway-stop-never-sends-account-command ()
   (let
       ((client
-	(appkit-gateway-create :protocol-version 29 :client-name
-			       "gateway")))
+	(appkit-gateway-create
+         :protocol-version 29
+         :client-name "gateway")))
     (appkit-gateway-test-with-state
       (let (sent closed)
 	(cl-letf
@@ -694,11 +715,12 @@
 	  (should (eq closed 'test-websocket)) (should-not sent)
 	  (should (eq (appkit-gateway--state client) 'stopped)))))))
 
-(ert-deftest appkit-gateway-old-socket-cannot-retire-new-owner nil
+(ert-deftest appkit-gateway-old-socket-cannot-retire-new-owner ()
   (let
       ((client
-	(appkit-gateway-create :protocol-version 29 :client-name
-			       "gateway")))
+	(appkit-gateway-create
+         :protocol-version 29
+         :client-name "gateway")))
     (let*
 	((old-owner (list :socket 'old-socket :settled nil))
 	 (new-owner (list :socket 'new-socket :settled nil)))
@@ -714,10 +736,17 @@
 	 (eq (appkit-gateway--connection-owner client) new-owner))
 	(should (eq (appkit-gateway--ws client) 'new-socket))))))
 
-
 (ert-deftest appkit-gateway-connections-own-independent-queues-and-handshakes ()
-  (let ((qq (appkit-gateway-create :ws 'qq :state 'ready :timeout nil :protocol-version 29))
-        (wechat (appkit-gateway-create :ws 'wechat :state 'ready :timeout nil :protocol-version 1))
+  (let ((qq (appkit-gateway-create
+             :ws 'qq
+             :state 'ready
+             :timeout nil
+             :protocol-version 29))
+        (wechat (appkit-gateway-create
+                 :ws 'wechat
+                 :state 'ready
+                 :timeout nil
+                 :protocol-version 1))
         frames results)
     (cl-letf (((symbol-function 'websocket-openp) (lambda (_) t))
               ((symbol-function 'websocket-close) #'ignore)

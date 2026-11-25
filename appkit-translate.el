@@ -87,8 +87,7 @@ with the source key.  Returns the translation context."
                                  (when (appkit-surface-live-p owner)
                                    (appkit-surface-post
                                     owner
-                                    (appkit-projection-change-create
-                                     :keys (list key)))))))))
+                                    (appkit-projection-change-create :keys (list key)))))))))
         (puthash owner ctx appkit-translate--contexts)
         (appkit-register-handle
          owner 'translate ctx
@@ -254,6 +253,7 @@ Callers select the scope and omit sources without translatable text."
              (appkit-translate-context-queue context)
              (plist-get (plist-get state :source) :key)))
           (appkit-translate--notify context state))))))
+
 (defun appkit-translate--again (context state &optional force)
   "Show or explicitly repeat current STATE's exact request."
   (when (appkit-translate--current-p context state)
@@ -270,8 +270,7 @@ Callers select the scope and omit sources without translatable text."
   "Insert a LABEL action in the current generated translation region."
   (let ((start (point)))
     (insert label)
-    (appkit-ui-add-action start (point) action
-                          :face 'link)))
+    (appkit-ui-add-action start (point) action :face 'link)))
 
 (defun appkit-translate--line (prefix prefix-face insert-body)
   "Insert one generated line using PREFIX and INSERT-BODY."

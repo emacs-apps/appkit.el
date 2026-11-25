@@ -19,8 +19,23 @@
 (declare-function notifications-close-notification "notifications" (id &optional bus))
 
 (cl-defstruct (appkit-call--session (:constructor appkit-call--create))
-  key app-name peer media state actions connected-at microphone camera
-  notified notification camera-error video-uri video-session video-buffer video-opened video-frames)
+  key
+  app-name
+  peer
+  media
+  state
+  actions
+  connected-at
+  microphone
+  camera
+  notified
+  notification
+  camera-error
+  video-uri
+  video-session
+  video-buffer
+  video-opened
+  video-frames)
 
 (defvar appkit-call--sessions nil "Live sessions, most recently added first.")
 (defvar appkit-call--buffer nil)
@@ -152,9 +167,11 @@ and the mode-line indicator remain available."
                                       (when (cdr appkit-call--sessions)
                                         (list (format "+%d" (1- (length appkit-call--sessions)))))))
                         " · ")
-             :prefix " " :face (if (eq (appkit-call--session-state session) 'incoming)
-                                   'warning 'mode-line-emphasis)
-             :command #'appkit-call-show :help-echo "显示通话控制"))))
+             :prefix " "
+             :face (if (eq (appkit-call--session-state session) 'incoming)
+                       'warning 'mode-line-emphasis)
+             :command #'appkit-call-show
+             :help-echo "显示通话控制"))))
   (force-mode-line-update t))
 
 (define-derived-mode appkit-call-mode special-mode "通话"
@@ -175,8 +192,7 @@ and the mode-line indicator remain available."
     (dolist (entry appkit-call--action-labels)
       (when (appkit-call--action session (car entry))
         (insert separator)
-        (appkit-ui-insert-action-button (cdr entry) (list #'appkit-call--act session (car entry))
-                                        :properties '(follow-link nil))
+        (appkit-ui-insert-action-button (cdr entry) (list #'appkit-call--act session (car entry)) :properties '(follow-link nil))
         (setq separator "    "))))
   (insert "\n"))
 
@@ -221,7 +237,7 @@ and the mode-line indicator remain available."
            (set-default 'mode-line-misc-info
                         (remq 'appkit-call-mode-line (default-value 'mode-line-misc-info))))))
   (let ((timed (seq-some (lambda (s) (and (eq (appkit-call--session-state s) 'connected)
-                                           (appkit-call--session-connected-at s)))
+                                          (appkit-call--session-connected-at s)))
                          appkit-call--sessions)))
     (cond ((and timed (null appkit-call--timer))
            (setq appkit-call--timer (run-at-time 1 1 #'appkit-call--tick)))
@@ -260,7 +276,9 @@ and the mode-line indicator remain available."
          (video-display-buffer-noselect background))
     (unless existing
       (setq player (video-session-create (appkit-call--session-video-uri session)
-                                         :kind 'video :live t :muted t))
+                                         :kind 'video
+                                         :live t
+                                         :muted t))
       (setf (appkit-call--session-video-session session) player))
     (unless (buffer-live-p buffer)
       (setq buffer (generate-new-buffer (format "*%s · %s · 视频*"
@@ -270,7 +288,8 @@ and the mode-line indicator remain available."
     (condition-case err
         (with-selected-frame frame
           (video-session-present
-           player :buffer buffer
+           player
+           :buffer buffer
            :display-function
            (lambda (buf)
              (or (get-buffer-window buf frame)
@@ -282,7 +301,7 @@ and the mode-line indicator remain available."
 
 (cl-defun appkit-call-publish
     (provider account id &key app-name peer media state actions notify connected-at microphone camera
-              camera-error remote-video-uri presentation-frame)
+     camera-error remote-video-uri presentation-frame)
   "Publish a complete snapshot for PROVIDER, ACCOUNT and live call ID.
 APP-NAME and PEER are display strings.  MEDIA is audio, video or
 unspecified.  STATE is incoming, dialing, answering, connected or ending.
@@ -305,7 +324,7 @@ A provider removes each terminal call using `appkit-call-remove'."
                (or (null connected-at) (numberp connected-at))
                (memq microphone '(nil on muted)) (memq camera '(nil on off))
                (cl-every (lambda (entry) (and (assq (car entry) appkit-call--action-labels)
-                                               (functionp (cdr entry)))) actions))
+                                              (functionp (cdr entry)))) actions))
     (error "Invalid Appkit call snapshot for %S" provider))
   (let* ((key (list provider account id))
          (session (or (appkit-call--find key)
@@ -383,11 +402,11 @@ A provider removes each terminal call using `appkit-call-remove'."
   "Dispatch ACTION, optionally filtering calls by PROVIDER, ACCOUNT and ID."
   (let ((calls (cl-loop for s in appkit-call--sessions
                         for (p a i) = (appkit-call--session-key s)
-                         when (and (appkit-call--action s action)
-                                   (or (null provider) (equal p provider))
-                                   (or (null account) (equal a account))
-                                   (or (null id) (equal i id)))
-                         collect s)))
+                        when (and (appkit-call--action s action)
+                                  (or (null provider) (equal p provider))
+                                  (or (null account) (equal a account))
+                                  (or (null id) (equal i id)))
+                        collect s)))
     (unless calls (user-error "当前没有可以%s的通话" (alist-get action appkit-call--action-labels)))
     (appkit-call--act
      (if (null (cdr calls)) (car calls)

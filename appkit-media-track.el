@@ -31,12 +31,16 @@
                (:constructor appkit-media--track-create)
                (:copier nil))
   "One retained selection; its current inline host owns the display spans."
-  host descriptor
-  (index 0) poster inline-index muted)
+  host
+  descriptor
+  (index 0)
+  poster
+  inline-index
+  muted)
 
 (cl-defun appkit-media-track-image
     (items pixel-height pixel-gap &key label session-function open-function
-           (slot-key (bound-and-true-p appkit-projection-printing-key)))
+     (slot-key (bound-and-true-p appkit-projection-printing-key)))
   "Prepare ITEMS as an immutable horizontal track, or return nil.
 ITEMS contain :file, :width, :height, :display-width, :fit and :playable-p.
 PIXEL-HEIGHT and PIXEL-GAP determine horizontal strip geometry.  At least
@@ -76,15 +80,16 @@ tracks in the same row, or nil to disable retention."
         (dolist (cell (plist-get plan :items))
           (plist-put (plist-get cell :item) :display-width (plist-get cell :width)))
         (when-let* ((image (appkit-media-horizontal-strip-image
-                           prepared (plist-get plan :height) (plist-get plan :gap))))
+                            prepared (plist-get plan :height) (plist-get plan :gap))))
           (cons 'image
                 (plist-put
                  (plist-put (copy-sequence (cdr image)) :appkit-media-slot-key
                             (copy-tree slot-key)) :appkit-media-track
-                 (appkit-media--track-descriptor-create
-                  :plan plan
-                  :label label :session-function session-function
-                  :open-function open-function))))))))
+                            (appkit-media--track-descriptor-create
+                             :plan plan
+                             :label label
+                             :session-function session-function
+                             :open-function open-function))))))))
 
 (defun appkit-media-track-at-point (&optional position)
   "Return the live track at POSITION in the current buffer, or nil."
@@ -207,7 +212,8 @@ that height keeps Emacs from stretching them.  The result contains `:scale',
           (video-canvas-draw-source
            canvas width height file (plist-get cell :x) 0
            (plist-get cell :width) height
-           :fit (or (plist-get item :fit) 'contain) :background background))))
+           :fit (or (plist-get item :fit) 'contain)
+           :background background))))
     ;; Canvas pixels are displayed pixels, so its hotspots scale with them;
     ;; the slice metadata stays in the poster's authored coordinates.
     (when-let* ((map (plist-get (cdr poster) :original-map)))

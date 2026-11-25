@@ -95,7 +95,9 @@ NAME, MEDIA-TYPE, SIZE, WIDTH and HEIGHT describe it as far as they are known."
    :remote remote
    :name (or name (format "%s" remote))
    :media-type (or media-type "application/octet-stream")
-   :size size :width width :height height))
+   :size size
+   :width width
+   :height height))
 
 (defvar-local appkit-attachment--private-files nil
   "Private attachment files that are deleted with the current buffer.")
@@ -105,6 +107,7 @@ NAME, MEDIA-TYPE, SIZE, WIDTH and HEIGHT describe it as far as they are known."
   "Delete the private attachment files of the current buffer."
   (mapc #'appkit-attachment--delete-file appkit-attachment--private-files)
   (setq appkit-attachment--private-files nil))
+
 (put 'appkit-attachment--delete-private-files 'permanent-local-hook t)
 
 (defun appkit-attachment--delete-file (file)
@@ -126,7 +129,9 @@ cancelled.  NAME and MEDIA-TYPE are as in `appkit-attachment-from-file'."
       (push file appkit-attachment--private-files)
       (add-hook 'kill-buffer-hook #'appkit-attachment--delete-private-files 90 t))
     (write-region bytes nil file nil 'silent)
-    (appkit-attachment-from-file file :name name :media-type media-type)))
+    (appkit-attachment-from-file file
+                                 :name name
+                                 :media-type media-type)))
 
 (cl-defun appkit-attachment-clipboard (&key owner)
   "Return the clipboard as a list of attachments.

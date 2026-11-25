@@ -7,21 +7,31 @@
   (should
    (equal (appkit-selection-target-keys
            :captured '("original-a" "original-b")
-           :region '("region") :marked '("marked") :point "point")
+           :region '("region")
+           :marked '("marked")
+           :point "point")
           '("original-a" "original-b")))
   ;; An invalidated/empty captured target must not act on a different message.
   (should-not (appkit-selection-target-keys
-               :captured nil :region '("region") :marked '("marked") :point "point")))
+               :captured nil
+               :region '("region")
+               :marked '("marked")
+               :point "point")))
 
 (ert-deftest appkit-selection-active-region-never-falls-back-to-marks-or-point ()
   (should (equal (appkit-selection-target-keys
                   :region '("region-b" "region-a")
-                  :marked '("marked") :point "point")
+                  :marked '("marked")
+                  :point "point")
                  '("region-b" "region-a")))
   ;; An active region containing no message (for example a draft) is explicit.
   (should-not (appkit-selection-target-keys
-               :region nil :marked '("marked") :point "point"))
-  (should (equal (appkit-selection-target-keys :marked '("marked") :point "point")
+               :region nil
+               :marked '("marked")
+               :point "point"))
+  (should (equal (appkit-selection-target-keys
+                  :marked '("marked")
+                  :point "point")
                  '("marked")))
   (should (equal (appkit-selection-target-keys :point "point") '("point")))
   (should-not (appkit-selection-target-keys)))

@@ -22,17 +22,17 @@
                    "[collapsed]: collapse\n[shortcut]: short\n")))
          (paragraph (car (appkit-markup-document-blocks document)))
          (links (cl-remove-if-not #'appkit-markup-link-p
-                                 (appkit-markup-paragraph-children paragraph))))
+                                  (appkit-markup-paragraph-children paragraph))))
     (should (equal (mapcar #'appkit-markup-link-url links)
                    '("first(image).png" "collapse" "short")))
     (should (equal (mapcar (lambda (link)
-                            (appkit-markup--plain-inlines
-                             (appkit-markup-link-children link)))
-                          links)
+                             (appkit-markup--plain-inlines
+                              (appkit-markup-link-children link)))
+                           links)
                    '("full" "collapsed" "shortcut")))
     (should (equal (appkit-markup-plain-text document)
                    "full collapsed shortcut"))))
- 
+
 (ert-deftest appkit-markup-markdown-reference-casefold-keeps-distinct-unicode-labels ()
   (let* ((document
           (appkit-markup-markdown-context-test--document
@@ -40,7 +40,7 @@
          (children (appkit-markup-paragraph-children
                     (car (appkit-markup-document-blocks document)))))
     (should (equal (mapcar #'appkit-markup-link-url
-                          (cl-remove-if-not #'appkit-markup-link-p children))
+                           (cl-remove-if-not #'appkit-markup-link-p children))
                    '("ascii" "dotless" "dotted")))))
 
 (ert-deftest appkit-markup-markdown-reference-looking-code-is-not-a-definition ()
@@ -57,7 +57,7 @@
     (should (equal (appkit-markup--plain-inlines children)
                    "[missing] ![missing] valid"))
     (should (equal (mapcar #'appkit-markup-link-url
-                          (cl-remove-if-not #'appkit-markup-link-p children))
+                           (cl-remove-if-not #'appkit-markup-link-p children))
                    '("allowed")))
     (should-not (cl-some #'appkit-markup-object-p children))
     (let ((code (car (appkit-markup-paragraph-children (nth 1 blocks)))))
@@ -82,13 +82,13 @@
            (appkit-markup-paragraph-children
             (car (appkit-markup-document-blocks document))))))
     (should (equal (mapcar (lambda (image)
-                            (plist-get (appkit-markup-object-value image) :image))
-                          images)
+                             (plist-get (appkit-markup-object-value image) :image))
+                           images)
                    '("direct.png" "full.png" "collapsed.png" "shortcut.png" "")))
     (should (equal (mapcar (lambda (image)
-                            (appkit-markup--plain-inlines
-                             (appkit-markup-object-fallback image)))
-                          images)
+                             (appkit-markup--plain-inlines
+                              (appkit-markup-object-fallback image)))
+                           images)
                    '("a bold code" "full" "collapsed" "shortcut" "")))))
 
 (ert-deftest appkit-markup-markdown-linked-images-retain-rich-labels ()
@@ -122,8 +122,8 @@
          (rows (appkit-markup-object-block-value
                 (car (appkit-markup-document-blocks document)))))
     (should (equal (mapcar (lambda (row)
-                            (and row (mapcar #'appkit-markup--plain-inlines row)))
-                          rows)
+                             (and row (mapcar #'appkit-markup--plain-inlines row)))
+                           rows)
                    '(("Name" "Value") nil ("a | b" "c|d")
                      ("site" "icon") ("short" "") ("" ""))))
     (should (memq 'bold (appkit-markup-text-styles (caaar rows))))

@@ -285,8 +285,8 @@ ordinary clipboard files remain user-owned."
         (list :files paths))
       (cl-loop
        for (type mime suffix) in '((image/png "image/png" ".png")
-                                  (image/jpeg "image/jpeg" ".jpg")
-                                  (image/bmp "image/bmp" ".bmp"))
+                                   (image/jpeg "image/jpeg" ".jpg")
+                                   (image/bmp "image/bmp" ".bmp"))
        for bytes = (appkit-media--clipboard-selection type)
        when (and (stringp bytes) (> (length bytes) 0))
        return (list :mime-type mime :suffix suffix :data (string-as-unibyte bytes)))
@@ -393,8 +393,9 @@ WIDTH and HEIGHT are destination pixels."
          (file (alist-get 'file resource)))
     (unless (appkit-media-readable-file-p file)
       (error "Media poster requires an acquired local resource"))
-    (video-source-poster file width height :fit fit :background background)))
-
+    (video-source-poster file width height
+                         :fit fit
+                         :background background)))
 
 (defun appkit-media-resource-name (resource)
   "Return the best filename hint from canonical RESOURCE."
@@ -491,11 +492,11 @@ The only valid results are `image', `video', and `file'."
 
 (cl-defun appkit-media-video-inline-create
     (session width height
-             &key poster (fit 'contain) buffer anchor
-             canvas canvas-width canvas-height
-             (destination-x 0) (destination-y 0) (corner-radius 0)
-             visible-function alive-function
-             activate-function close-function (controls-p t))
+     &key poster (fit 'contain) buffer anchor
+     canvas canvas-width canvas-height
+     (destination-x 0) (destination-y 0) (corner-radius 0)
+     visible-function alive-function
+     activate-function close-function (controls-p t))
   "Create an inline surface borrowing SESSION at WIDTH by HEIGHT.
 
 POSTER, FIT, BUFFER, ANCHOR, CANVAS, CANVAS-WIDTH, CANVAS-HEIGHT,
@@ -509,8 +510,7 @@ CLOSE-FUNCTION is called once with the returned surface after it closes."
     (error "Cannot create an inline surface for a closed video session"))
   (when (and close-function (not (functionp close-function)))
     (error "Appkit inline video close function is not callable"))
-  (let* ((surface (appkit-media--video-inline-create
-                   :session session))
+  (let* ((surface (appkit-media--video-inline-create :session session))
          (video-session
           (appkit-media-video-session-video-session session)))
     (condition-case error-data
@@ -612,7 +612,7 @@ CLOSE-FUNCTION is called once with the returned surface after it closes."
 
 (cl-defun appkit-media-present-video-session
     (session &optional client-label
-             &key owner buffer start display-function)
+     &key owner buffer start display-function)
   "Present SESSION in a dedicated media buffer without replacing its player.
 
 CLIENT-LABEL names a generated BUFFER.  OWNER owns that buffer when non-nil.
@@ -687,7 +687,7 @@ state.  DISPLAY-FUNCTION is forwarded to video.el."
 
 (cl-defun appkit-media-present-video-inline
     (surface &optional client-label
-             &key owner buffer display-function)
+     &key owner buffer display-function)
   "Present inline SURFACE in a dedicated buffer without changing playback.
 Reuse its last presentation while that buffer still shows the same player,
 unless BUFFER is supplied.  Prepare the inline target without starting it so
@@ -718,10 +718,10 @@ CLIENT-LABEL, OWNER, BUFFER, and DISPLAY-FUNCTION have the same meanings as in
 
 (cl-defun appkit-media-video-session-create
     (resource &optional client-label
-              &key owner cache-key cache-directory cache-update-function
-              (cache-policy appkit-media-video-cache-policy) muted loop live
-              request-headers kind
-              (animation-loop-policy video-animation-loop-policy))
+     &key owner cache-key cache-directory cache-update-function
+     (cache-policy appkit-media-video-cache-policy) muted loop live
+     request-headers kind
+     (animation-loop-policy video-animation-loop-policy))
   "Create one Appkit playback session for canonical RESOURCE.
 
 KIND is `video' or `image'; omitted, Lottie selects `image', otherwise `video'.

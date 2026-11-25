@@ -34,12 +34,11 @@ multiple media cards remain segment-aware.")
 
 CALLBACK is a zero-argument function.  HELP-ECHO defaults to `Activate'.  Do
 nothing when CALLBACK is not callable or the region is empty."
-  (appkit-ui-add-action start end callback
-                        :help-echo help-echo))
+  (appkit-ui-add-action start end callback :help-echo help-echo))
 
 (cl-defun appkit-media-card-context-create
     (&key payload kind title open-action download-action cancel-action
-          save-as-action copy-url-action)
+     save-as-action copy-url-action)
   "Create and return a backend-neutral media card action context.
 
 PAYLOAD remains owned by the application adapter.  KIND and TITLE are

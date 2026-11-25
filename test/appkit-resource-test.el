@@ -13,9 +13,13 @@
   (appkit-app-type-create
    :name 'appkit-resource-test
    :init (lambda (_context _input)
-           (appkit-next :model nil :render appkit-render-none))
+           (appkit-next
+            :model nil
+            :render appkit-render-none))
    :update (lambda (_context model _message)
-             (appkit-next :model model :render appkit-render-none))
+             (appkit-next
+              :model model
+              :render appkit-render-none))
    :shutdown #'ignore))
 
 (ert-deftest appkit-resource-completion-redraws-without-domain-revision ()
@@ -118,7 +122,9 @@
             :mode #'special-mode
             :init
             (lambda (_context _input)
-              (appkit-next :model nil :render 'render))
+              (appkit-next
+               :model nil
+               :render 'render))
             :update
             (lambda (_context _model _message)
               (appkit-next-reject 'unsupported))
@@ -186,7 +192,9 @@
             :mode #'special-mode
             :init
             (lambda (_context _input)
-              (appkit-next :model nil :render 'render))
+              (appkit-next
+               :model nil
+               :render 'render))
             :update
             (lambda (_context _model _message)
               (appkit-next-reject 'unsupported))
@@ -248,7 +256,9 @@
          (loader
           (lambda (_context input success _failure)
             (funcall success (format "image-%d\n" input))
-            (appkit-cancellation-create :kind 'transport :cancel #'ignore)))
+            (appkit-cancellation-create
+             :kind 'transport
+             :cancel #'ignore)))
          (surface-type
           (appkit-surface-type-create
            :name 'appkit-resource-page-test
@@ -290,8 +300,7 @@
          app surface buffer)
     (unwind-protect
         (progn
-          (setq app (appkit-app-start appkit-resource-test--app-type
-                                      :identity (make-symbol "resource-page-app")))
+          (setq app (appkit-app-start appkit-resource-test--app-type :identity (make-symbol "resource-page-app")))
           (setq surface (appkit-open-generated-surface
                          surface-type
                          :app app
@@ -311,14 +320,18 @@
     (let* ((loader
             (lambda (_context _input _success _failure)
               (setq starts (1+ starts))
-              (appkit-cancellation-create :kind 'transport :cancel #'ignore)))
+              (appkit-cancellation-create
+               :kind 'transport
+               :cancel #'ignore)))
            (surface-type
             (appkit-surface-type-create
              :name 'appkit-resource-limit-test
              :mode #'special-mode
              :init
              (lambda (_context _input)
-               (appkit-next :model nil :render 'render))
+               (appkit-next
+                :model nil
+                :render 'render))
              :update
              (lambda (_context _model _message)
                (appkit-next-reject 'unsupported))
@@ -329,19 +342,17 @@
                 :merge (lambda (_left right) right)
                 :render
                 (lambda (_surface _app-read-view _model _request)
-                  (appkit-render-result-create
-                   :resource-demands
-                   (mapcar
-                    (lambda (index)
-                      (appkit-resource-demand-create
-                       :key index
-                       :input index
-                       :loader loader
-                       :acquisition-identity (list 'limit index)
-                       :sharing-policy 'app-private
-                       :cache-policy 'while-interested))
-                    (number-sequence
-                     0 appkit-resource-default-entry-limit))))
+                  (appkit-render-result-create :resource-demands (mapcar
+                                                                  (lambda (index)
+                                                                    (appkit-resource-demand-create
+                                                                     :key index
+                                                                     :input index
+                                                                     :loader loader
+                                                                     :acquisition-identity (list 'limit index)
+                                                                     :sharing-policy 'app-private
+                                                                     :cache-policy 'while-interested))
+                                                                  (number-sequence
+                                                                   0 appkit-resource-default-entry-limit))))
                 :recover nil
                 :resource-request nil
                 :unmount #'ignore)))))
@@ -395,7 +406,9 @@
            :loader
            (lambda (_context _input _success _failure)
              (setq starts (1+ starts))
-             (appkit-cancellation-create :kind 'transport :cancel #'ignore))))
+             (appkit-cancellation-create
+              :kind 'transport
+              :cancel #'ignore))))
          (queue (list queued)))
     (puthash 'active active (appkit-resource--broker-acquisitions broker))
     (puthash 'queued queued (appkit-resource--broker-acquisitions broker))
@@ -544,33 +557,44 @@
         (when (buffer-live-p buffer) (kill-buffer buffer))
         (when (appkit-app-live-p app) (appkit-app-close app))))))
 
-
 (defun appkit-resource-test--retained-surface (loader)
   "Build a Surface whose model selects its owned resource."
   (appkit-surface-type-create
-   :name 'appkit-resource-retained-test :mode #'special-mode
+   :name 'appkit-resource-retained-test
+   :mode #'special-mode
    :init (lambda (_context _input)
-           (appkit-next :model 'one :render 'render))
+           (appkit-next
+            :model 'one
+            :render 'render))
    :update (lambda (_context _model message)
-             (appkit-next :model message :render 'render))
+             (appkit-next
+              :model message
+              :render 'render))
    :renderer-factory
    (lambda (_surface)
      (appkit-generated-renderer-create
-      :mount #'ignore :merge (lambda (_left right) right)
+      :mount #'ignore
+      :merge (lambda (_left right) right)
       :render
       (lambda (_surface _app-view model _request)
         (appkit-render-result-create
          :resource-demands
          (list (appkit-resource-demand-create
-                :key 'cover :input model :loader loader
+                :key 'cover
+                :input model
+                :loader loader
                 :acquisition-identity (list 'retained model)
-                :sharing-policy 'app-private :cache-policy 'while-interested))
+                :sharing-policy 'app-private
+                :cache-policy 'while-interested))
          :resource-interest-update
          (appkit-resource-interest-update-create
           :mode 'replace
           :entries (list (appkit-resource-interest-create
-                          :key 'cover :row-keys '(row))))))
-      :recover nil :resource-request (lambda (_keys) 'render) :unmount #'ignore))))
+                          :key 'cover
+                          :row-keys '(row))))))
+      :recover nil
+      :resource-request (lambda (_keys) 'render)
+      :unmount #'ignore))))
 
 (ert-deftest appkit-resource-mapper-runs-in-owning-buffer ()
   (let (resolve app surface buffer mapped)
@@ -593,9 +617,10 @@
                 renderer)))
       (unwind-protect
           (progn
-            (setq app (appkit-app-start appkit-resource-test--app-type
-                                       :identity (make-symbol "resource-owner"))
-                  surface (appkit-open-generated-surface type :app app :identity 'resource)
+            (setq app (appkit-app-start appkit-resource-test--app-type :identity (make-symbol "resource-owner"))
+                  surface (appkit-open-generated-surface type
+                                                         :app app
+                                                         :identity 'resource)
                   buffer (appkit-surface-buffer surface))
             (with-current-buffer buffer
               (setq-local header-line-format 'resource-owner))
@@ -643,15 +668,18 @@
                   renderer)))
         (unwind-protect
             (progn
-              (setq app (appkit-app-start appkit-resource-test--app-type
-                                         :identity (make-symbol "late-resource")))
-              (push (appkit-open-generated-surface type :app app :identity 'first) surfaces)
+              (setq app (appkit-app-start appkit-resource-test--app-type :identity (make-symbol "late-resource")))
+              (push (appkit-open-generated-surface type
+                                                   :app app
+                                                   :identity 'first) surfaces)
               (pcase status
                 ('ready (funcall resolve "ready-bytes"))
                 ('failed (funcall reject "download-failed")))
               (appkit-loop-run-pass (appkit-app-loop app))
               (appkit-loop-run-pass (appkit-surface-loop (car surfaces)))
-              (push (appkit-open-generated-surface type :app app :identity 'second) surfaces)
+              (push (appkit-open-generated-surface type
+                                                   :app app
+                                                   :identity 'second) surfaces)
               (should (equal (gethash 'second renders) '(nil)))
               (should (= (appkit-loop-run-pass (appkit-surface-loop (car surfaces)))
                          (if (eq status 'pending) 0 1)))
@@ -672,7 +700,8 @@
   (dolist (synchronous '(nil t))
     (let ((starts 0) (released 0) callbacks app surfaces)
       (let* ((value (lambda () (appkit-resource-value-create
-                               :value "retained" :release (lambda () (cl-incf released)))))
+                                :value "retained"
+                                :release (lambda () (cl-incf released)))))
              (type (appkit-resource-test--retained-surface
                     (lambda (_context _input success _failure)
                       (cl-incf starts)
@@ -681,10 +710,11 @@
                       (appkit-cancellation-create :cancel #'ignore)))))
         (unwind-protect
             (progn
-              (setq app (appkit-app-start appkit-resource-test--app-type
-                                         :identity (make-symbol "owned-resource")))
+              (setq app (appkit-app-start appkit-resource-test--app-type :identity (make-symbol "owned-resource")))
               (dotimes (index 2)
-                (push (appkit-open-generated-surface type :app app :identity index) surfaces))
+                (push (appkit-open-generated-surface type
+                                                     :app app
+                                                     :identity index) surfaces))
               (should (= starts 1))
               (unless synchronous (funcall (car callbacks) (funcall value)))
               (appkit-loop-run-pass (appkit-app-loop app))
@@ -708,8 +738,6 @@
               (kill-buffer (appkit-surface-buffer surface))))
           (when app (appkit-app-close app)))))))
 
-
-
 (ert-deftest appkit-resource-presentation-follows-the-last-visible-consumer ()
   "Repeated rows and two Surfaces share one image per size until the App closes."
   (let ((starts 0) (decodes 0) released images app surfaces)
@@ -719,18 +747,27 @@
               (funcall success
                        (appkit-resource-presentation-create
                         'avatar-bytes (lambda (image) (push image released))))
-              (appkit-cancellation-create :kind 'transport :cancel #'ignore)))
+              (appkit-cancellation-create
+               :kind 'transport
+               :cancel #'ignore)))
            (type
             (appkit-surface-type-create
-             :name 'presentation-consumer :mode #'special-mode
-             :init (lambda (_context _input) (appkit-next :model nil :render t))
+             :name 'presentation-consumer
+             :mode #'special-mode
+             :init (lambda (_context _input) (appkit-next
+                                              :model nil
+                                              :render t))
              :update (lambda (_context model _message)
-                       (appkit-next :model model :render t))
+                       (appkit-next
+                        :model model
+                        :render t))
              :renderer-factory
              (lambda (_surface)
                (appkit-generated-renderer-create
-                :mount #'ignore :unmount #'ignore
-                :merge (lambda (_old new) new) :resource-request (lambda (_keys) t)
+                :mount #'ignore
+                :unmount #'ignore
+                :merge (lambda (_old new) new)
+                :resource-request (lambda (_keys) t)
                 :render
                 (lambda (surface _view _model _change)
                   (when-let* ((state (appkit-resource-state surface 'avatar))
@@ -747,16 +784,20 @@
                   (appkit-resource-rows-result
                    (list (list 'row
                                (appkit-resource-demand-create
-                                :key 'avatar :input 'avatar :loader loader
-                                :acquisition-identity 'avatar :sharing-policy 'app-private
+                                :key 'avatar
+                                :input 'avatar
+                                :loader loader
+                                :acquisition-identity 'avatar
+                                :sharing-policy 'app-private
                                 :cache-policy 'while-interested)))
                    '(row))))))))
       (unwind-protect
           (progn
-            (setq app (appkit-app-start appkit-resource-test--app-type
-                                       :identity (make-symbol "presentation")))
+            (setq app (appkit-app-start appkit-resource-test--app-type :identity (make-symbol "presentation")))
             (dotimes (index 2)
-              (push (appkit-open-generated-surface type :app app :identity index) surfaces))
+              (push (appkit-open-generated-surface type
+                                                   :app app
+                                                   :identity index) surfaces))
             (appkit-loop-run-pass (appkit-app-loop app))
             (dolist (surface surfaces) (appkit-loop-run-pass (appkit-surface-loop surface)))
             (should (= starts 1))
@@ -778,25 +819,36 @@
 (defun appkit-resource-test--keyed-surface (app loader visible)
   (appkit-open-generated-surface
    (appkit-surface-type-create
-    :name 'keyed-consumer :mode #'special-mode
-    :init (lambda (_context _input) (appkit-next :model nil :render t))
-    :update (lambda (_context model _message) (appkit-next :model model :render t))
+    :name 'keyed-consumer
+    :mode #'special-mode
+    :init (lambda (_context _input) (appkit-next
+                                     :model nil
+                                     :render t))
+    :update (lambda (_context model _message) (appkit-next
+                                               :model model
+                                               :render t))
     :renderer-factory
     (lambda (_surface)
       (appkit-generated-renderer-create
-       :mount #'ignore :unmount #'ignore
-       :merge (lambda (_old new) new) :resource-request (lambda (_keys) t)
+       :mount #'ignore
+       :unmount #'ignore
+       :merge (lambda (_old new) new)
+       :resource-request (lambda (_keys) t)
        :render
        (lambda (_surface _view _model _change)
          (appkit-resource-rows-result
           (mapcar (lambda (key)
                     (list key (appkit-resource-demand-create
-                               :key key :input key :loader loader
-                               :acquisition-identity key :sharing-policy 'app-private
+                               :key key
+                               :input key
+                               :loader loader
+                               :acquisition-identity key
+                               :sharing-policy 'app-private
                                :cache-policy 'while-interested)))
                   (funcall visible))
           t)))))
-   :app app :identity (make-symbol "keyed")))
+   :app app
+   :identity (make-symbol "keyed")))
 
 (defmacro appkit-resource-test--with-keyed-surface (&rest body)
   "Run BODY with `app', `surface', `visible', `starts', `released' and `show'.
@@ -818,7 +870,7 @@
          (unwind-protect
              (progn
                (setq app (appkit-app-start appkit-resource-test--app-type
-                                          :identity (make-symbol "keyed-app")))
+                                           :identity (make-symbol "keyed-app")))
                ,@body)
            (when (and surface (buffer-live-p (appkit-surface-buffer surface)))
              (kill-buffer (appkit-surface-buffer surface)))
@@ -878,12 +930,16 @@
                 :resource-interest-update
                 (appkit-resource-interest-update-create
                  :mode 'replace
-                 :entries (list (appkit-resource-interest-create :key 'lease :row-keys '(one))))))
+                 :entries (list (appkit-resource-interest-create
+                                 :key 'lease
+                                 :row-keys '(one))))))
          (result (appkit-resource-rows-result
                   (list (list 'hidden (funcall demand 'hidden))
                         (list 'one (funcall demand 'avatar) (funcall demand 'avatar))
                         (list 'two (funcall demand 'avatar) (funcall demand 'overflow)))
-                  '(one two) :budget 2 :result base))
+                  '(one two)
+                  :budget 2
+                  :result base))
          (interests (appkit-resource-interest-update-entries
                      (appkit-render-result-resource-interest-update result))))
     (should (equal '(lease avatar)
@@ -892,6 +948,7 @@
     (should (equal '(one two)
                    (appkit-resource-interest-row-keys
                     (seq-find (lambda (interest) (eq (appkit-resource-interest-key interest) 'avatar)) interests))))))
+
 (provide 'appkit-resource-test)
 
 ;;; appkit-resource-test.el ends here

@@ -113,8 +113,8 @@
 
 (cl-defun appkit-source-spec-create
     (&key key identity input start event closed outbound
-          (emission-policy 'lossless) pending-limit outbound-pending-limit
-          (cancellation-requirement 'logical))
+     (emission-policy 'lossless) pending-limit outbound-pending-limit
+     (cancellation-requirement 'logical))
   "Create and validate one declarative Source specification."
   (unless key (error "Source key must be non-nil"))
   (unless identity (error "Source identity must be non-nil"))
@@ -169,7 +169,9 @@
     ('quiescent-transport
      (unless (functionp cancel)
        (error "Quiescent Source cancellation must be callable"))))
-  (appkit-source-cancellation--create :kind kind :cancel cancel))
+  (appkit-source-cancellation--create
+   :kind kind
+   :cancel cancel))
 
 (defun appkit-source-runtime-create (loop &optional max-sources)
   "Create a Source runtime owned by LOOP."

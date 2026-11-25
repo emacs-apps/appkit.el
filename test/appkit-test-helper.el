@@ -8,9 +8,13 @@
   (appkit-app-type-create
    :name 'appkit-test
    :init (lambda (_context _input)
-           (appkit-next :model nil :render appkit-render-none))
+           (appkit-next
+            :model nil
+            :render appkit-render-none))
    :update (lambda (_context model _message)
-             (appkit-next :model model :render appkit-render-none))
+             (appkit-next
+              :model model
+              :render appkit-render-none))
    :shutdown #'ignore)
   "Canonical App type for runtime tests.")
 
@@ -19,9 +23,13 @@
    :name 'appkit-test
    :mode #'fundamental-mode
    :init (lambda (_context _input)
-           (appkit-next :model nil :render t))
+           (appkit-next
+            :model nil
+            :render t))
    :update (lambda (_context model _message)
-             (appkit-next :model model :render t))
+             (appkit-next
+              :model model
+              :render t))
    :renderer-factory
    (lambda (_surface)
      (appkit-generated-renderer-create

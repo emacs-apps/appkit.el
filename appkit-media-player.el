@@ -368,7 +368,7 @@ COMMAND defaults to `appkit-media-audio-player-command' for audio."
 
 (cl-defun appkit-media-player-start-file
     (file &key (kind 'audio) command owner duration-seconds played-seconds
-          on-change on-finalize)
+     on-change on-finalize)
   "Start one finite local FILE playback session.
 
 KIND is `audio' or `video'.  COMMAND defaults to

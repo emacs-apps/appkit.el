@@ -45,7 +45,8 @@ set; its owner runtime validates the applicable capacity."
   (appkit-next--create
    :model model
    :render render
-   :commands commands :value value))
+   :commands commands
+   :value value))
 
 (cl-defstruct
     (appkit-next-rejected (:constructor appkit-next-reject (reason))
@@ -118,7 +119,9 @@ to attach a return route when TARGET is an address."
   "Create a command publishing PAYLOAD on TOPIC.
 Only App transitions may publish.  TOPIC is compared with `equal'."
   (unless topic (error "Published topic must be non-nil"))
-  (appkit-command-publish--create :topic topic :payload payload))
+  (appkit-command-publish--create
+   :topic topic
+   :payload payload))
 
 (cl-defstruct (appkit-command-source-intent
                (:include appkit-command)

@@ -651,48 +651,48 @@
 
 (ert-deftest appkit-media-video-streams-and-reuses-complete-playback-cache ()
   (ert-with-temp-directory directory
-                           (let (sessions opened-sources opened-kinds cache-files cache-callbacks closed-players updated)
-                             (cl-letf (((symbol-function 'video-session-create)
-                                        (lambda (source &rest arguments)
-                                          (push source opened-sources)
-                                          (push (plist-get arguments :kind) opened-kinds)
-                                          (push (plist-get arguments :cache-file) cache-files)
-                                          (push (plist-get arguments :cache-complete-function) cache-callbacks)
-                                          (list 'session source)))
-                                       ((symbol-function 'video-session-live-p)
-                                        (lambda (session) (and session (not (memq session closed-players)))))
-                                       ((symbol-function 'video-session-close)
-                                        (lambda (session) (push session closed-players)))
-                                       ((symbol-function 'appkit-media-copy-or-download-resource-async)
-                                        (lambda (&rest _) (ert-fail "Playback must not start an explicit download"))))
-                               (unwind-protect
-                                   (progn
-                                     (push (appkit-media-video-session-create
-                                            (appkit-media-resource-create :url "https://example.invalid/movie.mp4")
-                                            "test-client"
-                                            :cache-key "stable-movie"
-                                            :cache-directory directory
-                                            :cache-update-function (lambda (resource) (setq updated resource)))
-                                           sessions)
-                                     (let ((target (car cache-files)) (complete (car cache-callbacks)))
-                                       (should (equal (car opened-sources) "https://example.invalid/movie.mp4"))
-                                       (should (eq (car opened-kinds) 'video))
-                                       (make-directory (file-name-directory target) t)
-                                       (with-temp-file target (insert "complete video"))
-                                       (funcall complete 'player target)
-                                       (should (equal target (alist-get 'file updated)))
-                                       (appkit-media-video-session-close (car sessions))
-                                       (push (appkit-media-video-session-create
-                                              (appkit-media-resource-create :url "https://example.invalid/rotated.mp4")
-                                              "test-client"
-                                              :cache-key "stable-movie"
-                                              :cache-directory directory)
-                                             sessions)
-                                       (should (equal (car opened-sources) target))
-                                       (should (eq (car opened-kinds) 'video))
-                                       (should-not (car cache-files))
-                                       (should-not (car cache-callbacks))))
-                                 (mapc #'appkit-media-video-session-close sessions))))))
+    (let (sessions opened-sources opened-kinds cache-files cache-callbacks closed-players updated)
+      (cl-letf (((symbol-function 'video-session-create)
+                 (lambda (source &rest arguments)
+                   (push source opened-sources)
+                   (push (plist-get arguments :kind) opened-kinds)
+                   (push (plist-get arguments :cache-file) cache-files)
+                   (push (plist-get arguments :cache-complete-function) cache-callbacks)
+                   (list 'session source)))
+                ((symbol-function 'video-session-live-p)
+                 (lambda (session) (and session (not (memq session closed-players)))))
+                ((symbol-function 'video-session-close)
+                 (lambda (session) (push session closed-players)))
+                ((symbol-function 'appkit-media-copy-or-download-resource-async)
+                 (lambda (&rest _) (ert-fail "Playback must not start an explicit download"))))
+        (unwind-protect
+            (progn
+              (push (appkit-media-video-session-create
+                     (appkit-media-resource-create :url "https://example.invalid/movie.mp4")
+                     "test-client"
+                     :cache-key "stable-movie"
+                     :cache-directory directory
+                     :cache-update-function (lambda (resource) (setq updated resource)))
+                    sessions)
+              (let ((target (car cache-files)) (complete (car cache-callbacks)))
+                (should (equal (car opened-sources) "https://example.invalid/movie.mp4"))
+                (should (eq (car opened-kinds) 'video))
+                (make-directory (file-name-directory target) t)
+                (with-temp-file target (insert "complete video"))
+                (funcall complete 'player target)
+                (should (equal target (alist-get 'file updated)))
+                (appkit-media-video-session-close (car sessions))
+                (push (appkit-media-video-session-create
+                       (appkit-media-resource-create :url "https://example.invalid/rotated.mp4")
+                       "test-client"
+                       :cache-key "stable-movie"
+                       :cache-directory directory)
+                      sessions)
+                (should (equal (car opened-sources) target))
+                (should (eq (car opened-kinds) 'video))
+                (should-not (car cache-files))
+                (should-not (car cache-callbacks))))
+          (mapc #'appkit-media-video-session-close sessions))))))
 
 (ert-deftest appkit-media-video-cache-policy-none-streams-without-destination ()
   (let (opened-source cache-file cache-complete closed)
@@ -735,7 +735,8 @@
           (appkit-media-video-session-close session))))
     (should-error
      (appkit-media-video-session-create
-      (appkit-media-resource-create :url url) "test" :kind 'image)
+      (appkit-media-resource-create :url url) "test"
+      :kind 'image)
      :type 'user-error)))
 
 (ert-deftest appkit-media-image-session-bypasses-video-cache ()
@@ -758,8 +759,10 @@
                (appkit-media-video-session-create
                 (appkit-media-resource-create :url url)
                 "test"
-                :kind 'image :muted t
-                :cache-key cache-key :cache-directory directory
+                :kind 'image
+                :muted t
+                :cache-key cache-key
+                :cache-directory directory
                 :cache-update-function (lambda (resource) (setq updated resource)))))
           (unwind-protect
               (progn
@@ -859,234 +862,241 @@
         (should-not (appkit-media-video-session-live-p session))))))
 
 (ert-deftest appkit-media-owned-video-buffer-stops-with-app ()
-  (ert-with-temp-file source :suffix ".mp4"
-                      (let ((app (appkit-app-start
-                                  appkit-test--app-type
-                                  :identity 'owned))
-                            viewer
-                            closed)
-                        (unwind-protect
-                            (cl-letf (((symbol-function 'video-session-create)
-                                       (lambda (&rest _) 'session))
-                                      ((symbol-function 'video-session-live-p)
-                                       (lambda (session) (and session (not closed))))
-                                      ((symbol-function 'video-session-close)
-                                       (lambda (_session) (setq closed t)))
-                                      ((symbol-function 'appkit-media-video-session-player)
-                                       (lambda (_session) 'player))
-                                      ((symbol-function 'video-player-play) #'ignore)
-                                      ((symbol-function 'video-session-present)
-                                       (lambda (session &rest arguments)
-                                         (setq viewer (plist-get arguments :buffer))
+  (ert-with-temp-file source
+    :suffix ".mp4"
+    (let ((app (appkit-app-start
+                appkit-test--app-type
+                :identity 'owned))
+          viewer
+          closed)
+      (unwind-protect
+          (cl-letf (((symbol-function 'video-session-create)
+                     (lambda (&rest _) 'session))
+                    ((symbol-function 'video-session-live-p)
+                     (lambda (session) (and session (not closed))))
+                    ((symbol-function 'video-session-close)
+                     (lambda (_session) (setq closed t)))
+                    ((symbol-function 'appkit-media-video-session-player)
+                     (lambda (_session) 'player))
+                    ((symbol-function 'video-player-play) #'ignore)
+                    ((symbol-function 'video-session-present)
+                     (lambda (session &rest arguments)
+                       (setq viewer (plist-get arguments :buffer))
 
-                                         viewer)))
-                              (let ((result
-                                     (appkit-media-play-video-file
-                                      source "test"
-                                      :owner app)))
-                                (should (eq result viewer)))
-                              (should (buffer-live-p viewer))
+                       viewer)))
+            (let ((result
+                   (appkit-media-play-video-file
+                    source "test"
+                    :owner app)))
+              (should (eq result viewer)))
+            (should (buffer-live-p viewer))
 
-                              (appkit-app-close app)
-                              (should-not (buffer-live-p viewer)))
-                          (when (appkit-app-live-p app)
-                            (appkit-app-close app))
-                          (when (buffer-live-p viewer)
-                            (kill-buffer viewer))))))
+            (appkit-app-close app)
+            (should-not (buffer-live-p viewer)))
+        (when (appkit-app-live-p app)
+          (appkit-app-close app))
+        (when (buffer-live-p viewer)
+          (kill-buffer viewer))))))
 
 (ert-deftest appkit-media-owned-video-buffer-stops-with-surface ()
-  (ert-with-temp-file source :suffix ".mp4"
-                      (let ((app (appkit-app-start
-                                  appkit-test--app-type
-                                  :identity 'surface))
-                            (buffer (generate-new-buffer " *appkit-media-surface-owner*"))
-                            viewer
-                            surface
-                            closed)
-                        (unwind-protect
-                            (progn
-                              (setq surface
-                                    (appkit-open-generated-surface
-                                     appkit-test--surface-type
-                                     :app app
-                                     :identity 'video
-                                     :buffer buffer))
-                              (cl-letf (((symbol-function 'video-session-create)
-                                         (lambda (&rest _) 'session))
-                                        ((symbol-function 'video-session-live-p)
-                                         (lambda (session) (and session (not closed))))
-                                        ((symbol-function 'video-session-close)
-                                         (lambda (_session) (setq closed t)))
-                                        ((symbol-function 'appkit-media-video-session-player)
-                                         (lambda (_session) 'player))
-                                        ((symbol-function 'video-player-play) #'ignore)
-                                        ((symbol-function 'video-session-present)
-                                         (lambda (session &rest arguments)
-                                           (setq viewer (plist-get arguments :buffer))
+  (ert-with-temp-file source
+    :suffix ".mp4"
+    (let ((app (appkit-app-start
+                appkit-test--app-type
+                :identity 'surface))
+          (buffer (generate-new-buffer " *appkit-media-surface-owner*"))
+          viewer
+          surface
+          closed)
+      (unwind-protect
+          (progn
+            (setq surface
+                  (appkit-open-generated-surface
+                   appkit-test--surface-type
+                   :app app
+                   :identity 'video
+                   :buffer buffer))
+            (cl-letf (((symbol-function 'video-session-create)
+                       (lambda (&rest _) 'session))
+                      ((symbol-function 'video-session-live-p)
+                       (lambda (session) (and session (not closed))))
+                      ((symbol-function 'video-session-close)
+                       (lambda (_session) (setq closed t)))
+                      ((symbol-function 'appkit-media-video-session-player)
+                       (lambda (_session) 'player))
+                      ((symbol-function 'video-player-play) #'ignore)
+                      ((symbol-function 'video-session-present)
+                       (lambda (session &rest arguments)
+                         (setq viewer (plist-get arguments :buffer))
 
-                                           viewer)))
-                                (let ((result
-                                       (appkit-media-play-video-file
-                                        source
-                                        "test"
-                                        :owner surface)))
-                                  (should (eq result viewer)))
+                         viewer)))
+              (let ((result
+                     (appkit-media-play-video-file
+                      source
+                      "test"
+                      :owner surface)))
+                (should (eq result viewer)))
 
-                                (appkit-surface-stop surface)
-                                (should-not (buffer-live-p viewer))
+              (appkit-surface-stop surface)
+              (should-not (buffer-live-p viewer))
 
-                                (should-not (appkit-surface-live-p surface))))
-                          (when (appkit-app-live-p app)
-                            (appkit-app-close app))
-                          (dolist (candidate (list buffer viewer))
-                            (when (buffer-live-p candidate)
-                              (kill-buffer candidate)))))))
+              (should-not (appkit-surface-live-p surface))))
+        (when (appkit-app-live-p app)
+          (appkit-app-close app))
+        (dolist (candidate (list buffer viewer))
+          (when (buffer-live-p candidate)
+            (kill-buffer candidate)))))))
 
 (ert-deftest appkit-media-video-buffer-kill-retires-owner ()
-  (ert-with-temp-file source :suffix ".mp4"
-                      (let ((app (appkit-app-start
-                                  appkit-test--app-type
-                                  :identity 'buffer-kill))
-                            viewer
-                            closed)
-                        (unwind-protect
-                            (cl-letf (((symbol-function 'video-session-create)
-                                       (lambda (&rest _) 'session))
-                                      ((symbol-function 'video-session-live-p)
-                                       (lambda (session) (and session (not closed))))
-                                      ((symbol-function 'video-session-close)
-                                       (lambda (_session) (setq closed t)))
-                                      ((symbol-function 'appkit-media-video-session-player)
-                                       (lambda (_session) 'player))
-                                      ((symbol-function 'video-player-play) #'ignore)
-                                      ((symbol-function 'video-session-present)
-                                       (lambda (session &rest arguments)
-                                         (setq viewer (plist-get arguments :buffer))
+  (ert-with-temp-file source
+    :suffix ".mp4"
+    (let ((app (appkit-app-start
+                appkit-test--app-type
+                :identity 'buffer-kill))
+          viewer
+          closed)
+      (unwind-protect
+          (cl-letf (((symbol-function 'video-session-create)
+                     (lambda (&rest _) 'session))
+                    ((symbol-function 'video-session-live-p)
+                     (lambda (session) (and session (not closed))))
+                    ((symbol-function 'video-session-close)
+                     (lambda (_session) (setq closed t)))
+                    ((symbol-function 'appkit-media-video-session-player)
+                     (lambda (_session) 'player))
+                    ((symbol-function 'video-player-play) #'ignore)
+                    ((symbol-function 'video-session-present)
+                     (lambda (session &rest arguments)
+                       (setq viewer (plist-get arguments :buffer))
 
-                                         viewer)))
-                              (appkit-media-play-video-file
-                               source "test"
-                               :owner app)
+                       viewer)))
+            (appkit-media-play-video-file
+             source "test"
+             :owner app)
 
-                              (kill-buffer viewer)
-                              (should-not (buffer-live-p viewer))
+            (kill-buffer viewer)
+            (should-not (buffer-live-p viewer))
 
-                              (should (appkit-app-live-p app)))
-                          (when (appkit-app-live-p app)
-                            (appkit-app-close app))
-                          (when (buffer-live-p viewer)
-                            (kill-buffer viewer))))))
+            (should (appkit-app-live-p app)))
+        (when (appkit-app-live-p app)
+          (appkit-app-close app))
+        (when (buffer-live-p viewer)
+          (kill-buffer viewer))))))
 
 (ert-deftest appkit-media-video-constructor-error-retires-owner ()
-  (ert-with-temp-file source :suffix ".mp4"
-                      (let ((app (appkit-app-start
-                                  appkit-test--app-type
-                                  :identity 'constructor-error))
-                            viewer
-                            closed)
-                        (unwind-protect
-                            (cl-letf (((symbol-function 'video-session-create)
-                                       (lambda (&rest _) 'session))
-                                      ((symbol-function 'video-session-live-p)
-                                       (lambda (session) (and session (not closed))))
-                                      ((symbol-function 'video-session-close)
-                                       (lambda (_session) (setq closed t)))
-                                      ((symbol-function 'appkit-media-video-session-player)
-                                       (lambda (_session) 'player))
-                                      ((symbol-function 'video-player-play) #'ignore)
-                                      ((symbol-function 'video-session-present)
-                                       (lambda (_session &rest arguments)
-                                         (setq viewer (plist-get arguments :buffer))
-                                         (error "video constructor failed"))))
-                              (let ((condition
-                                     (should-error
-                                      (appkit-media-play-video-file
-                                       source "test"
-                                       :owner app))))
-                                (should
-                                 (equal (error-message-string condition)
-                                        "video constructor failed")))
-                              (should closed)
-                              (should-not (buffer-live-p viewer)))
-                          (when (appkit-app-live-p app)
-                            (appkit-app-close app))))))
+  (ert-with-temp-file source
+    :suffix ".mp4"
+    (let ((app (appkit-app-start
+                appkit-test--app-type
+                :identity 'constructor-error))
+          viewer
+          closed)
+      (unwind-protect
+          (cl-letf (((symbol-function 'video-session-create)
+                     (lambda (&rest _) 'session))
+                    ((symbol-function 'video-session-live-p)
+                     (lambda (session) (and session (not closed))))
+                    ((symbol-function 'video-session-close)
+                     (lambda (_session) (setq closed t)))
+                    ((symbol-function 'appkit-media-video-session-player)
+                     (lambda (_session) 'player))
+                    ((symbol-function 'video-player-play) #'ignore)
+                    ((symbol-function 'video-session-present)
+                     (lambda (_session &rest arguments)
+                       (setq viewer (plist-get arguments :buffer))
+                       (error "video constructor failed"))))
+            (let ((condition
+                   (should-error
+                    (appkit-media-play-video-file
+                     source "test"
+                     :owner app))))
+              (should
+               (equal (error-message-string condition)
+                      "video constructor failed")))
+            (should closed)
+            (should-not (buffer-live-p viewer)))
+        (when (appkit-app-live-p app)
+          (appkit-app-close app))))))
 
 (ert-deftest appkit-media-video-constructor-throw-retires-owner ()
-  (ert-with-temp-file source :suffix ".mp4"
-                      (let ((app (appkit-app-start
-                                  appkit-test--app-type
-                                  :identity 'constructor-throw))
-                            viewer
-                            closed)
-                        (unwind-protect
-                            (cl-letf (((symbol-function 'video-session-create)
-                                       (lambda (&rest _) 'session))
-                                      ((symbol-function 'video-session-live-p)
-                                       (lambda (session) (and session (not closed))))
-                                      ((symbol-function 'video-session-close)
-                                       (lambda (_session) (setq closed t)))
-                                      ((symbol-function 'appkit-media-video-session-player)
-                                       (lambda (_session) 'player))
-                                      ((symbol-function 'video-player-play) #'ignore)
-                                      ((symbol-function 'video-session-present)
-                                       (lambda (_session &rest arguments)
-                                         (setq viewer (plist-get arguments :buffer))
-                                         (throw 'appkit-media-constructor-exit :escaped))))
-                              (should
-                               (eq :escaped
-                                   (catch 'appkit-media-constructor-exit
-                                     (appkit-media-play-video-file
-                                      source "test"
-                                      :owner app)
-                                     :returned)))
-                              (should closed)
-                              (should-not (buffer-live-p viewer)))
-                          (when (appkit-app-live-p app)
-                            (appkit-app-close app))))))
+  (ert-with-temp-file source
+    :suffix ".mp4"
+    (let ((app (appkit-app-start
+                appkit-test--app-type
+                :identity 'constructor-throw))
+          viewer
+          closed)
+      (unwind-protect
+          (cl-letf (((symbol-function 'video-session-create)
+                     (lambda (&rest _) 'session))
+                    ((symbol-function 'video-session-live-p)
+                     (lambda (session) (and session (not closed))))
+                    ((symbol-function 'video-session-close)
+                     (lambda (_session) (setq closed t)))
+                    ((symbol-function 'appkit-media-video-session-player)
+                     (lambda (_session) 'player))
+                    ((symbol-function 'video-player-play) #'ignore)
+                    ((symbol-function 'video-session-present)
+                     (lambda (_session &rest arguments)
+                       (setq viewer (plist-get arguments :buffer))
+                       (throw 'appkit-media-constructor-exit :escaped))))
+            (should
+             (eq :escaped
+                 (catch 'appkit-media-constructor-exit
+                   (appkit-media-play-video-file
+                    source "test"
+                    :owner app)
+                   :returned)))
+            (should closed)
+            (should-not (buffer-live-p viewer)))
+        (when (appkit-app-live-p app)
+          (appkit-app-close app))))))
 
 (ert-deftest appkit-media-video-stop-during-open-kills-viewer ()
-  (ert-with-temp-file source :suffix ".mp4"
-                      (let ((app (appkit-app-start
-                                  appkit-test--app-type
-                                  :identity 'reentrant))
-                            viewer
-                            closed)
-                        (cl-letf (((symbol-function 'video-session-create)
-                                   (lambda (&rest _) 'session))
-                                  ((symbol-function 'video-session-live-p)
-                                   (lambda (session) (and session (not closed))))
-                                  ((symbol-function 'video-session-close)
-                                   (lambda (_session) (setq closed t)))
-                                  ((symbol-function 'appkit-media-video-session-player)
-                                   (lambda (_session) 'player))
-                                  ((symbol-function 'video-player-play) #'ignore)
-                                  ((symbol-function 'video-session-present)
-                                   (lambda (_session &rest arguments)
-                                     (setq viewer (plist-get arguments :buffer))
-                                     (appkit-app-close app)
-                                     viewer)))
-                          (should-error
-                           (appkit-media-play-video-file
-                            source "test"
-                            :owner app))
-                          (should closed)
-                          (should-not (buffer-live-p viewer))))))
+  (ert-with-temp-file source
+    :suffix ".mp4"
+    (let ((app (appkit-app-start
+                appkit-test--app-type
+                :identity 'reentrant))
+          viewer
+          closed)
+      (cl-letf (((symbol-function 'video-session-create)
+                 (lambda (&rest _) 'session))
+                ((symbol-function 'video-session-live-p)
+                 (lambda (session) (and session (not closed))))
+                ((symbol-function 'video-session-close)
+                 (lambda (_session) (setq closed t)))
+                ((symbol-function 'appkit-media-video-session-player)
+                 (lambda (_session) 'player))
+                ((symbol-function 'video-player-play) #'ignore)
+                ((symbol-function 'video-session-present)
+                 (lambda (_session &rest arguments)
+                   (setq viewer (plist-get arguments :buffer))
+                   (appkit-app-close app)
+                   viewer)))
+        (should-error
+         (appkit-media-play-video-file
+          source "test"
+          :owner app))
+        (should closed)
+        (should-not (buffer-live-p viewer))))))
 
 (ert-deftest appkit-media-video-dead-owner-never-opens ()
-  (ert-with-temp-file source :suffix ".mp4"
-                      (let ((app (appkit-app-start
-                                  appkit-test--app-type
-                                  :identity 'dead))
-                            opened)
-                        (appkit-app-close app)
-                        (cl-letf (((symbol-function 'video-session-create)
-                                   (lambda (&rest _)
-                                     (setq opened t))))
-                          (should-error
-                           (appkit-media-play-video-file
-                            source "test"
-                            :owner app))
-                          (should-not opened)))))
+  (ert-with-temp-file source
+    :suffix ".mp4"
+    (let ((app (appkit-app-start
+                appkit-test--app-type
+                :identity 'dead))
+          opened)
+      (appkit-app-close app)
+      (cl-letf (((symbol-function 'video-session-create)
+                 (lambda (&rest _)
+                   (setq opened t))))
+        (should-error
+         (appkit-media-play-video-file
+          source "test"
+          :owner app))
+        (should-not opened)))))
 
 (ert-deftest appkit-media-video-rejects-invalid-sources ()
   (should-error

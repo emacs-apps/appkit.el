@@ -65,13 +65,14 @@
   (should-error (macroexpand '(appkit-data-with nil ((:status) :phase))))
   (should-error (appkit-data-with nil ((:status) 'phase 'ready))))
 
-
 (cl-defstruct (appkit-data-test-record (:constructor appkit-data-test-record-create)
-                                      (:copier nil))
-  (status nil :read-only t) (entities nil :read-only t) (query nil :read-only t))
+                                       (:copier nil))
+  (status nil :read-only t)
+  (entities nil :read-only t)
+  (query nil :read-only t))
 
 (cl-defstruct (appkit-data-test-child (:include appkit-data-test-record)
-                                     (:constructor appkit-data-test-child-create))
+                                      (:constructor appkit-data-test-child-create))
   (extra nil :read-only t))
 
 (ert-deftest appkit-data-with-mixes-inherited-records-plists-and-persistent-maps ()
@@ -103,7 +104,7 @@
         events)
     (let ((after (appkit-data-with (progn (push 'root events) before)
                    (() (progn (push 'key events) 'a) (progn (push 'value events) appkit-data-delete)
-                       'c 3))))
+                    'c 3))))
       (should (equal '(root key value) (nreverse events)))
       (should (eq appkit-data-absent (appkit-data-map-get after 'a appkit-data-absent)))
       (should-not (appkit-data-map-get before 'a 'missing))

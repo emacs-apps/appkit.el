@@ -139,7 +139,7 @@ Do not use nearby-row fallback or include the composer."
 
 (cl-defun appkit-chat-timeline-ensure
     (&key printer anchor-property footer after-mutation-function
-          ime-message-function)
+     ime-message-function)
   "Ensure the current Surface host owns one projected timeline.
 The first buffer position belongs to a message; reading status uses header-line-format.
 IME-MESSAGE-FUNCTION, when given, turns rows into input-method context; see
@@ -392,8 +392,6 @@ old semantic row keys to new keys."
                        (appkit-chat-timeline--state-after-mutation-function state)))
             (funcall after-mutation)))))))
 
-
-
 (defun appkit-chat-timeline--set-footer (ewoc footer)
   "Set EWOC FOOTER without touching its trailing composer."
   (let* ((prompt-marker appkit-chatbuf--prompt-marker)
@@ -420,7 +418,7 @@ old semantic row keys to new keys."
 
 (cl-defun appkit-chat-timeline-set-footer
     (footer &key bind-input-function
-            (composer-visible-p nil composer-visible-p-supplied-p))
+     (composer-visible-p nil composer-visible-p-supplied-p))
   "Set timeline FOOTER without rebuilding live input.
 
 Reading status belongs in the window header line; the timeline starts with a message.

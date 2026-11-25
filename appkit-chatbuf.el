@@ -134,8 +134,7 @@ When RESET-HISTORY-P is non-nil, clear shared history navigation state."
   "Clear canonical composer input.
 
 When RESET-HISTORY-P is non-nil, clear shared history navigation state."
-  (appkit-chatbuf-input-state-set ""
-                                  :reset-history-p reset-history-p))
+  (appkit-chatbuf-input-state-set "" :reset-history-p reset-history-p))
 
 (cl-defun appkit-chatbuf-input-state-sync (&key (reset-history-p t))
   "Synchronize canonical composer input from the editable tail region.
@@ -673,8 +672,7 @@ text intact.  Authorized generated updates may bind `inhibit-read-only'."
   (when-let* ((input-start (appkit-chatbuf-input-start-position)))
     (appkit-media-inline-mount input-start (point-max)))
   (unless (appkit-chatbuf-rendering-p)
-    (appkit-chatbuf-input-state-sync
-     :reset-history-p (not preserve-history-navigation-p))))
+    (appkit-chatbuf-input-state-sync :reset-history-p (not preserve-history-navigation-p))))
 
 (defun appkit-chatbuf-input-replace (text)
   "Replace current input contents with TEXT, preserving point inside input.
@@ -796,7 +794,8 @@ inserted text."
       ;; The canonical input is synchronized explicitly below.
       (let ((inhibit-modification-hooks t))
         (insert (appkit-input-object-string
-                 content object :properties properties))))
+                 content object
+                 :properties properties))))
     (appkit-media-inline-mount start (point)))
   (unless (appkit-chatbuf-rendering-p)
     (appkit-chatbuf-input-state-sync)))
@@ -899,7 +898,7 @@ negative N delegates to `appkit-chatbuf-input-backward-delete'."
 
 (cl-defun appkit-chatbuf-aux-render
     (&key title preview cancel-action cancel-help title-face preview-face
-          accent-face width)
+     accent-face width)
   "Return a unified two-line composer context card.
 
 TITLE is client-owned presentation text.  PREVIEW must be an

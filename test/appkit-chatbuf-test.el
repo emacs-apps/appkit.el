@@ -453,8 +453,7 @@
 (ert-deftest appkit-chatbuf-structured-object-insert-and-prune ()
   (with-temp-buffer
     (appkit-chatbuf-install-prompt ">>> ")
-    (appkit-chatbuf-input-insert "[file:a.txt]"
-                                 :object '(:type file :path "/tmp/a.txt"))
+    (appkit-chatbuf-input-insert "[file:a.txt]" :object '(:type file :path "/tmp/a.txt"))
     (goto-char (appkit-chatbuf-input-start-position))
     (should (equal '(:type file :path "/tmp/a.txt")
                    (appkit-input-object-at)))
@@ -651,8 +650,7 @@
   (with-temp-buffer
     (appkit-chatbuf-init-state 8)
     (appkit-chatbuf-install-prompt ">>> ")
-    (appkit-chatbuf-input-insert "[file:a.txt]"
-                                 :object '(:type file :path "/tmp/a.txt"))
+    (appkit-chatbuf-input-insert "[file:a.txt]" :object '(:type file :path "/tmp/a.txt"))
     (appkit-chatbuf-input-history-push "plain text")
     (should (equal '("plain text")
                    (appkit-chatbuf-input-history-elements)))))
@@ -732,7 +730,10 @@
 
 (ert-deftest appkit-chatbuf-aux-render-bounds-both-lines ()
   (let* ((card
-          (appkit-chatbuf-aux-render :title "Reply to a very long display name" :preview (appkit-ui-one-line-preview-create :text "a long preview that cannot escape the card") :width 16))
+          (appkit-chatbuf-aux-render
+           :title "Reply to a very long display name"
+           :preview (appkit-ui-one-line-preview-create :text "a long preview that cannot escape the card")
+           :width 16))
          (lines (split-string (substring-no-properties card) "\n" t)))
     (should (= 2 (length lines)))
     (dolist (line lines)
@@ -771,36 +772,36 @@
 (ert-deftest appkit-chatbuf-generated-update-shifts-composer-undo ()
   "Composer undo must not replay over generated timeline text."
   (appkit-test-with-surface
-   (buffer-enable-undo)
-   (insert "timeline\n")
-   (appkit-chatbuf-install-prompt ">>> ")
-   (goto-char (point-max))
-   (setq buffer-undo-list nil)
-   (insert "hello")
-   (undo-boundary)
-   (should (listp buffer-undo-list))
-   (appkit-chatbuf-with-generated-update
-     (goto-char (point-min))
-     (insert "generated\n"))
-   (should (equal "generated\ntimeline\n>>> hello" (buffer-string)))
-   (undo)
-   (should (equal "generated\ntimeline\n>>> " (buffer-string)))))
+    (buffer-enable-undo)
+    (insert "timeline\n")
+    (appkit-chatbuf-install-prompt ">>> ")
+    (goto-char (point-max))
+    (setq buffer-undo-list nil)
+    (insert "hello")
+    (undo-boundary)
+    (should (listp buffer-undo-list))
+    (appkit-chatbuf-with-generated-update
+      (goto-char (point-min))
+      (insert "generated\n"))
+    (should (equal "generated\ntimeline\n>>> hello" (buffer-string)))
+    (undo)
+    (should (equal "generated\ntimeline\n>>> " (buffer-string)))))
 
 (ert-deftest appkit-chatbuf-generated-replace-clears-composer-undo ()
   "Replacing generated composer content must clear stale undo history."
   (appkit-test-with-surface
-   (buffer-enable-undo)
-   (insert "timeline\n")
-   (appkit-chatbuf-install-prompt ">>> ")
-   (goto-char (point-max))
-   (setq buffer-undo-list nil)
-   (insert "draft")
-   (undo-boundary)
-   (should buffer-undo-list)
-   (appkit-chatbuf-with-generated-update
-     (appkit-chatbuf-input-set-text ""))
-   (should-not buffer-undo-list)
-   (should (equal "timeline\n>>> " (buffer-string)))))
+    (buffer-enable-undo)
+    (insert "timeline\n")
+    (appkit-chatbuf-install-prompt ">>> ")
+    (goto-char (point-max))
+    (setq buffer-undo-list nil)
+    (insert "draft")
+    (undo-boundary)
+    (should buffer-undo-list)
+    (appkit-chatbuf-with-generated-update
+      (appkit-chatbuf-input-set-text ""))
+    (should-not buffer-undo-list)
+    (should (equal "timeline\n>>> " (buffer-string)))))
 
 (provide 'appkit-chatbuf-test)
 
@@ -828,4 +829,3 @@
           (goto-char 1)
           (appkit-chatbuf-dispatch-return input timeline)
           (should (equal calls '(input button timeline span))))))))
-

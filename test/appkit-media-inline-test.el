@@ -25,27 +25,37 @@
 
 (defconst appkit-media-inline-test--surface-type
   (appkit-surface-type-create
-   :name 'appkit-inline-test :mode #'fundamental-mode
+   :name 'appkit-inline-test
+   :mode #'fundamental-mode
    :init (lambda (_context input)
-           (appkit-next :model input
-                        :render (appkit-projection-change-create :full-p t :frame-p t)))
+           (appkit-next
+            :model input
+            :render (appkit-projection-change-create
+                     :full-p t
+                     :frame-p t)))
    :update (lambda (_context _model message)
-             (appkit-next :model message
-                          :render (appkit-projection-change-create :full-p t :frame-p t)))
+             (appkit-next
+              :model message
+              :render (appkit-projection-change-create
+                       :full-p t
+                       :frame-p t)))
    :renderer-factory
    (lambda (_surface)
      (appkit-projection-renderer-create
       :project-all
       (lambda (_surface _app model)
         (when-let* ((body (plist-get model :body)))
-          (list (appkit-projection-row-create :key 'row :payload body))))
+          (list (appkit-projection-row-create
+                 :key 'row
+                 :payload body))))
       :project-frame
       (lambda (_surface _app model)
         (cons (or (plist-get model :header) "")
               (or (plist-get model :footer) "")))
       :printer (lambda (_surface _app row)
                  (insert (appkit-projection-row-payload row)))
-      :anchor-property 'row :no-separator-p t))))
+      :anchor-property 'row
+      :no-separator-p t))))
 
 (defmacro appkit-media-inline-test--with-surface (model &rest body)
   "Run BODY with a real app-owned `surface' displaying MODEL."
@@ -258,9 +268,13 @@
                     (appkit-media-image-display-string
                      (appkit-media-image-with-resource
                       (list 'image :type 'png :width 80 :height height)
-                      (list (cons 'file source)) :kind 'video :slot-key 'canvas)
+                      (list (cons 'file source))
+                      :kind 'video
+                      :slot-key 'canvas)
                      (format "preview-%s" height))))
-         (native (video--make-inline :width 80 :height 20))
+         (native (video--make-inline
+                  :width 80
+                  :height 20))
          (lease (appkit-media--video-inline-create :inline native))
          closed)
     (cl-letf (((symbol-function 'appkit-media-video-inline-close)
@@ -539,7 +553,9 @@
                  (appkit-app-type-create
                   :name 'appkit-inline-test
                   :init (lambda (_context _input)
-                          (appkit-next :model nil :render appkit-render-none))
+                          (appkit-next
+                           :model nil
+                           :render appkit-render-none))
                   :update (lambda (_context _model _message)
                             (appkit-next-reject 'unsupported))
                   :shutdown #'ignore)
@@ -562,7 +578,9 @@
               (should-error
                (appkit-open-generated-surface
                 appkit-media-inline-test--surface-type
-                :app app :identity 'media :buffer (current-buffer)
+                :app app
+                :identity 'media
+                :buffer (current-buffer)
                 :input (list :body (appkit-media-image-display-string image "[image]")))))
             ;; Check before buffer death or app shutdown could hide a leak.
             (should (buffer-live-p (current-buffer)))
@@ -575,13 +593,20 @@
   "Prepare a known-geometry thumbnail without starting native work."
   (let* ((poster (list 'image :type 'canvas :width '(2.0 . ch) :height '(1 . ch)))
          (thumbnail (appkit-media--thumbnail-create
-                     :source "/poster.png" :width 40 :height 20 :fit 'cover
-                     :background "#ffffff" :poster poster)))
+                     :source "/poster.png"
+                     :width 40
+                     :height 20
+                     :fit 'cover
+                     :background "#ffffff"
+                     :poster poster)))
     (appkit-media-image-with-resource
      (list 'image :type 'pbm :data "P1\n1 1\n0\n"
            :width 40 :height 20 :appkit-media-nslices 1
            :appkit-media-thumbnail thumbnail)
-     '((file . "/poster.png")) :interaction nil :animated animated :fit 'cover)))
+     '((file . "/poster.png"))
+     :interaction nil
+     :animated animated
+     :fit 'cover)))
 
 (ert-deftest appkit-media-inline-static-and-disabled-autoplay-mount-without-player ()
   (dolist (animated '(nil t))
@@ -620,7 +645,10 @@
              (thumbnail (plist-get (cdr image) :appkit-media-thumbnail))
              (host (appkit-media-inline-test--insert image))
              (replacement (appkit-media--thumbnail-create
-                           :source "/poster.png" :width 40 :height 20 :fit 'cover
+                           :source "/poster.png"
+                           :width 40
+                           :height 20
+                           :fit 'cover
                            :background "#000000"
                            :poster (list 'image :type 'canvas :width 40 :height 20)))
              (requests 0))
@@ -683,8 +711,7 @@
         (switch-to-buffer (current-buffer))
         (let* ((appkit-media-inline-animation-enabled t)
                (played 0)
-               (lease (appkit-media--video-inline-create
-                       :inline (video--make-inline))))
+               (lease (appkit-media--video-inline-create :inline (video--make-inline))))
           (cl-letf (((symbol-function 'appkit-media--inline-schedule-start) #'ignore)
                     ((symbol-function 'display-graphic-p) (lambda (&rest _) t))
                     ((symbol-function 'image-type-available-p) (lambda (_) t))
@@ -699,9 +726,11 @@
                     (appkit-media-image-with-resource
                      '(image :type png :width 80 :height 20)
                      '((url . "https://cdn.example/canvas.mp4"))
-                     :kind 'video :interaction 'media
+                     :kind 'video
+                     :interaction 'media
                      :inline-autoplay inline-autoplay
-                     :muted t :loop t))
+                     :muted t
+                     :loop t))
                    (host (appkit-media-inline-test--insert image)))
               (should host)
               (appkit-media--inline-start-visible)
@@ -722,14 +751,18 @@
                  (lambda (resource _label &rest options)
                    (let* ((kind (plist-get options :kind))
                           (player (video--make-player
-                                   :source "/poster.png" :kind kind
+                                   :source "/poster.png"
+                                   :kind kind
                                    :handle (make-symbol "native-player")))
                           (session (video--make-session
-                                    :player player :auto-close t)))
+                                    :player player
+                                    :auto-close t)))
                      (setf (video-player-session player) session)
                      (push player players)
                      (appkit-media--video-session-create
-                      :resource resource :source "/poster.png" :kind kind
+                      :resource resource
+                      :source "/poster.png"
+                      :kind kind
                       :video-session session)))))
         (let* ((host (appkit-media-inline-test--insert
                       (appkit-media-inline-test--thumbnail t)))
@@ -783,12 +816,16 @@
                (lambda (resource _label &rest options)
                  (let* ((player (video--make-player
                                  :source "https://example.invalid/animation.gif"
-                                 :kind 'image :handle (make-symbol "native-player")))
-                        (session (video--make-session :player player :auto-close t)))
+                                 :kind 'image
+                                 :handle (make-symbol "native-player")))
+                        (session (video--make-session
+                                  :player player
+                                  :auto-close t)))
                    (setf (video-player-session player) session)
                    (push player players)
                    (appkit-media--video-session-create
-                    :resource resource :kind (plist-get options :kind)
+                    :resource resource
+                    :kind (plist-get options :kind)
                     :video-session session)))))
       (unwind-protect
           (cl-labels ((host (buffer)
@@ -822,9 +859,9 @@
                     (headers (host first-buffer)))
                 (setf (appkit-media-playback-animation-loop-policy
                        (appkit-media-inline-host-plan once)) 'once
-                      (appkit-media-playback-request-headers
-                       (appkit-media-inline-host-plan headers))
-                      '(("Authorization" . "different-account")))
+                       (appkit-media-playback-request-headers
+                        (appkit-media-inline-host-plan headers))
+                       '(("Authorization" . "different-account")))
                 (appkit-media--inline-ensure once)
                 (appkit-media--inline-ensure headers)
                 (should (= 3 (length players))))

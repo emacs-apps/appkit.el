@@ -308,7 +308,9 @@
                          (setq session
                                (appkit-media-video-session-create
                                 (appkit-media-resource-create :file file)
-                                "Track test" :kind 'image :muted muted)))
+                                "Track test"
+                                :kind 'image
+                                :muted muted)))
                        :open-function
                        (lambda (_index inline _presentation)
                          (setq viewer (appkit-media-present-video-inline inline "Track test")))))
@@ -438,7 +440,9 @@
                        (appkit-media-track-test--image
                         :session-function (lambda (_index _muted) session))))
                (native (video--make-inline))
-               (lease (appkit-media--video-inline-create :session session :inline native))
+               (lease (appkit-media--video-inline-create
+                       :session session
+                       :inline native))
                (source (buffer-string))
                arguments close-function
                (closes 0) (session-closes 0))

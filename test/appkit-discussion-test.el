@@ -318,7 +318,9 @@
   (with-temp-buffer
     (should-error
      (appkit-discussion-insert-entry
-      (appkit-discussion-entry-create :key "orphan" :depth 1))
+      (appkit-discussion-entry-create
+       :key "orphan"
+       :depth 1))
      :type 'error)))
 
 (ert-deftest appkit-discussion-avatar-adapts-an-action-call-to-a-command ()
@@ -346,7 +348,9 @@
                  '(:header "@ " :first-body "  " :rest-body "  "))))
       (dolist (key '("one" "two" "three"))
         (appkit-discussion-insert-entry
-         (appkit-discussion-entry-create :key key :heading key))))
+         (appkit-discussion-entry-create
+          :key key
+          :heading key))))
     (goto-char (point-min))
     (should (equal "one" (appkit-discussion-key-at-point)))
     (goto-char (appkit-discussion-next-position))

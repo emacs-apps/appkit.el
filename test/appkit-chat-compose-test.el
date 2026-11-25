@@ -45,12 +45,10 @@
   "An empty attachment section should not occupy the composer frame."
   (with-temp-buffer
     (appkit-chat-compose-mode)
-    (appkit-chat-compose-setup
-     :attachments-function
-     (lambda ()
-       '(:title "Media"
-         :items nil
-         :empty-label "  No media attached.")))
+    (appkit-chat-compose-setup :attachments-function (lambda ()
+                                                       '(:title "Media"
+                                                         :items nil
+                                                         :empty-label "  No media attached.")))
     (goto-char (appkit-chat-compose-body-start-position))
     (insert "draft")
     (appkit-chat-compose-add-item)

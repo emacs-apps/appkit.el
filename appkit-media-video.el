@@ -99,8 +99,7 @@ and its TARGET-FILE, or two nil values when extraction fails."
                             "force_original_aspect_ratio=decrease")
                     "-frames:v" "1" target-file))
              (buffer (generate-new-buffer " *appkit-media-video-preview*"))
-             (job (appkit-media--video-preview-job-create
-                   :target-file target-file)))
+             (job (appkit-media--video-preview-job-create :target-file target-file)))
         (appkit-media--delete-video-preview-files cache-base)
         (make-directory (or (file-name-directory target-file)
                             default-directory)
@@ -188,7 +187,7 @@ and its TARGET-FILE, or two nil values when extraction fails."
                      (appkit-media-image-slice-count image)))
          result)
     (dolist (property '(:height :width :scale :ascent :mask
-                       :appkit-media-playback))
+                        :appkit-media-playback))
       (when-let* ((value (plist-get properties property)))
         (setq result (plist-put result property value))))
     (plist-put result :appkit-media-nslices slices)))
@@ -232,46 +231,46 @@ When NAMESPACE is nil, clear every decorated preview."
 NAMESPACE owns the cached decoration and supports targeted eviction.
 Cache lookup precedes image decoding and SVG source embedding.
 Original-resource playback metadata survives this poster-only decoration."
-    (when (and image
-               (image-type-available-p 'svg)
-               (fboundp 'svg-create)
-               (fboundp 'svg-embed)
-               (fboundp 'svg-print))
-      (let* ((properties (cdr-safe image))
-             (cache-key
-              (list namespace
-                    (appkit-media--video-preview-source-identity
-                     properties image)
-                    (appkit-media--char-pixel-width)
-                    (appkit-media--char-pixel-height)
-                    properties
-                    appkit-media-video-play-icon-radius-divisor
-                    appkit-media-video-play-icon-circle-opacity
-                    appkit-media-video-play-icon-triangle-opacity)))
-        (or (gethash cache-key appkit-media--video-decoration-cache)
-            (when-let* ((display-size
-                         (ignore-errors
-                           (image-size image t (selected-frame))))
-                        (source
-                         (appkit-media--video-preview-image-source image)))
-              (let* ((width (max 1 (round (car display-size))))
-                     (height (max 1 (round (cdr display-size))))
-                     (svg (svg-create width height)))
-                (svg-embed svg
-                           (plist-get source :source)
-                           (plist-get source :mime)
-                           (plist-get source :data-p)
-                           :x 0 :y 0 :width width :height height)
-                (appkit-media-append-video-play-icon svg width height)
-                (let ((decorated
-                       (appkit-media--svg-to-image
-                        svg
-                        (appkit-media--video-preview-display-properties
-                         image))))
-                  (when (appkit-media-image-object-valid-p decorated)
-                    (puthash (copy-tree cache-key) decorated
-                             appkit-media--video-decoration-cache)
-                    decorated))))))))
+  (when (and image
+             (image-type-available-p 'svg)
+             (fboundp 'svg-create)
+             (fboundp 'svg-embed)
+             (fboundp 'svg-print))
+    (let* ((properties (cdr-safe image))
+           (cache-key
+            (list namespace
+                  (appkit-media--video-preview-source-identity
+                   properties image)
+                  (appkit-media--char-pixel-width)
+                  (appkit-media--char-pixel-height)
+                  properties
+                  appkit-media-video-play-icon-radius-divisor
+                  appkit-media-video-play-icon-circle-opacity
+                  appkit-media-video-play-icon-triangle-opacity)))
+      (or (gethash cache-key appkit-media--video-decoration-cache)
+          (when-let* ((display-size
+                       (ignore-errors
+                         (image-size image t (selected-frame))))
+                      (source
+                       (appkit-media--video-preview-image-source image)))
+            (let* ((width (max 1 (round (car display-size))))
+                   (height (max 1 (round (cdr display-size))))
+                   (svg (svg-create width height)))
+              (svg-embed svg
+                         (plist-get source :source)
+                         (plist-get source :mime)
+                         (plist-get source :data-p)
+                         :x 0 :y 0 :width width :height height)
+              (appkit-media-append-video-play-icon svg width height)
+              (let ((decorated
+                     (appkit-media--svg-to-image
+                      svg
+                      (appkit-media--video-preview-display-properties
+                       image))))
+                (when (appkit-media-image-object-valid-p decorated)
+                  (puthash (copy-tree cache-key) decorated
+                           appkit-media--video-decoration-cache)
+                  decorated))))))))
 
 (provide 'appkit-media-video)
 

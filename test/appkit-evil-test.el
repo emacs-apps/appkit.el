@@ -25,6 +25,7 @@
                   #'evil-goto-first-line)))))
 
 (defvar appkit-evil-test-prefix-mode-map (make-sparse-keymap))
+
 (define-minor-mode appkit-evil-test-prefix-mode
   "Test-only global prefixes, as evil-collection's unimpaired binds [ and ]."
   :keymap appkit-evil-test-prefix-mode-map)

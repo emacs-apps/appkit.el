@@ -260,8 +260,8 @@ read-only until the operation is retired."
 
 (cl-defun appkit-compose-operation-update
     (owner &key (label nil label-p)
-           (progress nil progress-p)
-           (cancel-function nil cancel-p))
+     (progress nil progress-p)
+     (cancel-function nil cancel-p))
   "Update current operation OWNER with LABEL, PROGRESS, or CANCEL-FUNCTION.
 
 Omitted keyword arguments retain their current values.  A CANCEL-FUNCTION
@@ -313,8 +313,8 @@ A call that arrives after OWNER was retired does nothing."
 
 (cl-defun appkit-compose-submission-begin
     (&key label cancel-function
-          (repeat-prompt
-           "The previous submission may have succeeded; submit again? "))
+     (repeat-prompt
+      "The previous submission may have succeeded; submit again? "))
   "Begin a submission and return the operation that owns it.
 
 Signal a `user-error' while another operation is active and after the
@@ -337,7 +337,9 @@ works from that capture alone."
     (let ((operation
            (appkit-compose-operation-begin
             'submitting
-            :label label :cancel-function cancel-function :freeze t)))
+            :label label
+            :cancel-function cancel-function
+            :freeze t)))
       (setf (appkit-compose--op-submission-p operation) t)
       operation)))
 
@@ -463,8 +465,8 @@ submission outcome is forgotten."
 
 (cl-defun appkit-compose-setup
     (&key (snapshot-function #'appkit-compose--default-snapshot)
-          source-bounds-function state-change-function
-          (generation 0))
+     source-bounds-function state-change-function
+     (generation 0))
   "Configure a compose session in the current buffer.
 
 SNAPSHOT-FUNCTION returns an owned client document; it defaults to the buffer

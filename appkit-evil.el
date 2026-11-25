@@ -223,7 +223,6 @@ Do nothing until Evil is loaded or when STATE is nil."
         (when (apply #'derived-mode-p modes)
           (appkit-evil-normalize-keymaps))))))
 
-
 (defun appkit-evil-define-readonly-keys (keymap-symbol)
   "Declare standard read-only quit/help capabilities and project them into Evil.
 Existing provider actions win.  All keys come from the shared semantic theme;

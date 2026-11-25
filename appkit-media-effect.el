@@ -130,10 +130,10 @@ settlement."
 
 (cl-defun appkit-media-video-presentation-create
     (resource &key label cache-key cache-directory
-              (cache-policy appkit-media-video-cache-policy)
-              muted loop live request-headers buffer display-function (start t)
-              setup-function kind
-              (animation-loop-policy video-animation-loop-policy))
+     (cache-policy appkit-media-video-cache-policy)
+     muted loop live request-headers buffer display-function (start t)
+     setup-function kind
+     (animation-loop-policy video-animation-loop-policy))
   "Create owned input for a managed video RESOURCE presentation.
 LOOP requests explicit looping and is deferred until the player reports
 seekability.  SETUP-FUNCTION, when non-nil, is called with the ready session

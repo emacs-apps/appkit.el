@@ -12,10 +12,14 @@
     :name 'handle-test
     :init
     (lambda (_context _input)
-      (appkit-next :model nil :render appkit-render-none))
+      (appkit-next
+       :model nil
+       :render appkit-render-none))
     :update
     (lambda (_context model _message)
-      (appkit-next :model model :render appkit-render-none)))))
+      (appkit-next
+       :model model
+       :render appkit-render-none)))))
 
 (ert-deftest appkit-handle-retire-does-not-cancel ()
   (let ((app (appkit-core-test--app)) cancelled)

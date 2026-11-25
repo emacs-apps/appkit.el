@@ -47,7 +47,7 @@
 
 (ert-deftest appkit-surface-pass-shares-one-app-read-view ()
   (let (app surface buffer init-context init-view mount-view update-views
-            render-view)
+        render-view)
     (unwind-protect
         (progn
           (setq app
@@ -75,7 +75,9 @@
                     (setq init-context context
                           init-view
                           (appkit-transition-context-app-read-view context))
-                    (appkit-next :model nil :render 'initial))
+                    (appkit-next
+                     :model nil
+                     :render 'initial))
                   :update
                   (lambda (context model message)
                     (push (appkit-transition-context-app-read-view context)
@@ -182,7 +184,9 @@
              :failure (lambda (&rest _arguments) nil))))))
        :update
        (lambda (_context model _message)
-         (appkit-next :model model :render appkit-render-none))
+         (appkit-next
+          :model model
+          :render appkit-render-none))
        :shutdown
        (lambda (app)
          (setq failed-app app
@@ -196,9 +200,9 @@
 
 (ert-deftest appkit-app-close-owns-reentrant-surface-cleanup ()
   (let (app surface buffer app-address surface-address
-            app-post-outcome surface-post-outcome
-            (shutdown-count 0)
-            (unmount-count 0))
+        app-post-outcome surface-post-outcome
+        (shutdown-count 0)
+        (unmount-count 0))
     (unwind-protect
         (progn
           (setq app
@@ -358,7 +362,7 @@
                         :input nil
                         :start
                         (lambda (_context _input _observe
-                                          resolve-gate _reject)
+                                 resolve-gate _reject)
                           (setq resolve resolve-gate)
                           (appkit-cancellation-create :kind 'logical))
                         :success (lambda (&rest _) 'late)

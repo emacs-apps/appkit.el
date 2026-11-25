@@ -25,7 +25,7 @@
 (defconst appkit-binding-defaults
   '((activate :read-only ("RET" "<return>") :evil ("RET" "<return>"))
     (app-menu :native ("C-c t") :evil ("g a" "C-c t")
-              :states (normal motion visual))
+     :states (normal motion visual))
     (navigation :native ("M-g") :evil ("g A"))
     (refresh :native ("C-c g") :read-only ("g") :evil ("g r"))
     (next-item :read-only ("n") :evil ("g j"))
@@ -38,7 +38,7 @@
     (section-show :evil ("z o"))
     (section-hide :evil ("z c"))
     (section-toggle-all :read-only ("<backtab>" "<S-tab>")
-                        :evil ("<backtab>" "<S-tab>"))
+     :evil ("<backtab>" "<S-tab>"))
     (next-marked :read-only ("M-n") :evil ("M-n"))
     (previous-marked :read-only ("M-p") :evil ("M-p"))
     (next-button :read-only ("TAB" "<tab>") :evil ("TAB" "<tab>"))
@@ -47,13 +47,13 @@
     (quit :read-only ("q") :evil ("q" "Z Z"))
     (quit-cancel :evil ("Z Q"))
     (return :native ("RET" "<return>") :evil ("RET" "<return>")
-            :states (normal motion insert) :filter appkit-bindings--completion-return)
+     :states (normal motion insert) :filter appkit-bindings--completion-return)
     (newline :native ("S-RET" "S-<return>") :evil ("S-RET" "S-<return>")
-             :states (normal insert))
+     :states (normal insert))
     (submit :native ("C-c C-c") :evil ("C-c C-c") :states (normal motion insert))
     (input-options :native ("C-c C-o") :evil ("C-c C-o") :states (normal motion insert))
     (preview :native ("M-RET" "M-<return>") :evil ("M-RET" "M-<return>")
-             :states (normal motion insert))
+     :states (normal motion insert))
     (cancel :native ("C-c C-k") :evil ("C-c C-k") :states (normal motion insert))
     (attach :native ("C-c C-a") :evil ("Z a"))
     (attach-file :native ("C-c C-f") :evil ("Z f"))
@@ -102,7 +102,14 @@ refreshes registered maps automatically.  Example:
          (when (fboundp 'appkit-bindings-refresh) (appkit-bindings-refresh))))
 
 (cl-defstruct (appkit-bindings--adapter (:constructor appkit-bindings--adapter-create))
-  map context actions native-installed evil-installed evil-enabled pending customized)
+  map
+  context
+  actions
+  native-installed
+  evil-installed
+  evil-enabled
+  pending
+  customized)
 
 (defvar appkit-bindings--adapters (make-hash-table :test #'eq)
   "Map symbols and their supported semantic actions.")
@@ -204,7 +211,7 @@ Native timeline letters must not shadow Evil search or visual motions."
           (dolist (state states)
             (dolist (key keys)
               (let ((old (cl-find-if (lambda (entry) (and (eq state (car entry))
-                                                         (equal key (cadr entry)))) plan)))
+                                                          (equal key (cadr entry)))) plan)))
                 (when (and old (not (equal (caddr old) definition)))
                   (error "Appkit semantic bindings conflict in %s: %s"
                          (appkit-bindings--adapter-map adapter) (key-description key)))

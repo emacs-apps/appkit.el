@@ -24,9 +24,25 @@
 
 (cl-defstruct (appkit-media-inline-host
                (:constructor appkit-media--inline-host-create))
-  buffer overlays owner occurrence plan resource animated
-  pending cancel inline map owner-handle autoplay-disabled-p track
-  thumbnail identity parked resume layout)
+  buffer
+  overlays
+  owner
+  occurrence
+  plan
+  resource
+  animated
+  pending
+  cancel
+  inline
+  map
+  owner-handle
+  autoplay-disabled-p
+  track
+  thumbnail
+  identity
+  parked
+  resume
+  layout)
 
 (defvar-local appkit-media--inline-hosts nil
   "Live media occurrences in this buffer.")
@@ -370,7 +386,7 @@ aspect follows the same display height used by ordinary image occurrences."
           (cond
            (thumbnail
             (cons (* line (/ (float (appkit-media--thumbnail-width thumbnail))
-                            (appkit-media--thumbnail-height thumbnail))) line))
+                             (appkit-media--thumbnail-height thumbnail))) line))
            (intrinsic
             (let ((height (or display-height (cdr intrinsic))))
               (cons (* height (/ (float (car intrinsic)) (cdr intrinsic))) height)))
@@ -413,12 +429,14 @@ so a reprint with unchanged dimensions and selection keeps its native scene."
           (if track
               (video-inline-set-geometry
                inline (plist-get layout :width) (plist-get layout :height)
-               :poster poster :canvas (appkit-media--track-scene track)
+               :poster poster
+               :canvas (appkit-media--track-scene track)
                :canvas-width (plist-get layout :canvas-width)
                :canvas-height (plist-get layout :canvas-height)
                :destination-x (plist-get layout :destination-x))
             (video-inline-set-geometry
-             inline (plist-get layout :width) (plist-get layout :height) :poster poster))
+             inline (plist-get layout :width) (plist-get layout :height)
+             :poster poster))
           (setf (appkit-media-inline-host-layout host) layout)))
       (when (appkit-media-inline-host-map host)
         (appkit-media-video-inline-bind-controls surface (appkit-media-inline-host-map host))))
@@ -465,7 +483,8 @@ not retain a session after its last presentation closes."
       (let ((session
              (appkit-media-video-session-create
               resource (or (appkit-media-playback-label plan) "media")
-              :kind kind :owner (appkit-media-inline-host-owner host)
+              :kind kind
+              :owner (appkit-media-inline-host-owner host)
               :cache-key (appkit-media-playback-cache-key plan)
               :cache-directory (appkit-media-playback-cache-directory plan)
               :cache-policy
@@ -498,7 +517,8 @@ not retain a session after its last presentation closes."
                   (setq inline
                         (appkit-media-video-inline-create
                          session width height
-                         :poster poster :fit (appkit-media-playback-fit plan)
+                         :poster poster
+                         :fit (appkit-media-playback-fit plan)
                          :corner-radius (if thumbnail (/ (min width height) 5.0) 0)
                          :controls-p (appkit-media--inline-toggle-p host)
                          :visible-function (lambda (_) (appkit-media--inline-visible-p host))
@@ -722,7 +742,8 @@ A parked host is still inside a render transaction and keeps its lease."
          (resource (and plan (appkit-media-playback-resource plan)))
          (host (or (appkit-media--inline-adopt occurrence owner)
                    (appkit-media--inline-host-create
-                    :buffer (current-buffer) :owner owner
+                    :buffer (current-buffer)
+                    :owner owner
                     :identity (appkit-media--inline-identity poster))))
          map
          completed)

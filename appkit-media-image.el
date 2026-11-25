@@ -236,7 +236,6 @@ INSETS is an optional (TOP RIGHT BOTTOM LEFT) list of transparent pixels."
               image)))
       (error nil))))
 
-
 (defun appkit-media-cropped-preview-image-from-file
     (file pixel-width pixel-height &optional insets)
   "Return FILE center-cropped to an exact preview box.
@@ -477,7 +476,13 @@ Do not mutate the returned descriptor.  Rasterization is deferred to display."
 
 (cl-defstruct (appkit-media--thumbnail-job
                (:constructor appkit-media--thumbnail-job-create))
-  thumbnail buffer player session inline timer finished)
+  thumbnail
+  buffer
+  player
+  session
+  inline
+  timer
+  finished)
 
 (defvar appkit-media--thumbnail-cache
   (make-hash-table :test #'equal :weakness 'value)
@@ -543,29 +548,30 @@ Do not mutate the returned descriptor.  Rasterization is deferred to display."
                    (height (appkit-media--thumbnail-height thumbnail))
                    (session (video-session-create
                              (appkit-media--thumbnail-source thumbnail)
-                             :kind 'image :muted t)))
+                             :kind 'image
+                             :muted t)))
               (setf (appkit-media--thumbnail-job-session job) session
                     (appkit-media--thumbnail-job-player job) (video-session-player session)
                     (appkit-media--thumbnail-job-timer job)
                     (run-at-time 15 nil #'appkit-media--thumbnail-finish
                                  job "First frame timed out"))
               (let ((inline
-                     (video-session-inline-create
-                      session width height
-                      :fit (appkit-media--thumbnail-fit thumbnail)
-                      :corner-radius (/ (min width height) 5.0)
-                      :canvas (appkit-media--thumbnail-poster thumbnail)
-                      :controls-p nil
-                      :visible-function (lambda (_) t)
-                      :alive-function (lambda (_) (not (appkit-media--thumbnail-job-finished job)))
-                      :activate-function
-                      (lambda (_inline _canvas)
-                        ;; Close after dispatch unwinds, not during target traversal.
-                        (unless (appkit-media--thumbnail-job-finished job)
-                          (when-let* ((timer (appkit-media--thumbnail-job-timer job)))
-                            (cancel-timer timer))
-                          (setf (appkit-media--thumbnail-job-timer job)
-                                (run-at-time 0 nil #'appkit-media--thumbnail-finish job)))))))
+                      (video-session-inline-create
+                       session width height
+                       :fit (appkit-media--thumbnail-fit thumbnail)
+                       :corner-radius (/ (min width height) 5.0)
+                       :canvas (appkit-media--thumbnail-poster thumbnail)
+                       :controls-p nil
+                       :visible-function (lambda (_) t)
+                       :alive-function (lambda (_) (not (appkit-media--thumbnail-job-finished job)))
+                       :activate-function
+                       (lambda (_inline _canvas)
+                         ;; Close after dispatch unwinds, not during target traversal.
+                         (unless (appkit-media--thumbnail-job-finished job)
+                           (when-let* ((timer (appkit-media--thumbnail-job-timer job)))
+                             (cancel-timer timer))
+                           (setf (appkit-media--thumbnail-job-timer job)
+                                 (run-at-time 0 nil #'appkit-media--thumbnail-finish job)))))))
                 (setf (appkit-media--thumbnail-job-inline job) inline)
                 (video-inline-prepare inline))))
         (error (appkit-media--thumbnail-finish job (error-message-string err)))))))
@@ -583,9 +589,13 @@ Do not mutate the returned descriptor.  Rasterization is deferred to display."
     (or (gethash key appkit-media--thumbnail-cache)
         (let* ((poster (video-canvas-create width height "#999999"))
                (thumbnail (appkit-media--thumbnail-create
-                           :source file :width width :height height
+                           :source file
+                           :width width
+                           :height height
                            :animated-p (appkit-media--file-animated-p file)
-                           :fit fit :poster poster :background background)))
+                           :fit fit
+                           :poster poster
+                           :background background)))
           ;; All strings share this one first-frame pixel store, including
           ;; copies whose playback plan is later replaced with a video source.
           (plist-put (cdr poster) :width (cons (/ (float width) height) 'ch))
@@ -593,8 +603,7 @@ Do not mutate the returned descriptor.  Rasterization is deferred to display."
           (puthash key thumbnail appkit-media--thumbnail-cache)
           (setq appkit-media--thumbnail-waiting
                 (nconc appkit-media--thumbnail-waiting
-                       (list (appkit-media--thumbnail-job-create
-                              :thumbnail thumbnail))))
+                       (list (appkit-media--thumbnail-job-create :thumbnail thumbnail))))
           (add-hook 'video-player-error-hook #'appkit-media--thumbnail-error)
           (appkit-media--thumbnail-schedule)
           thumbnail))))
@@ -639,10 +648,10 @@ Do not mutate the returned descriptor.  Rasterization is deferred to display."
 
 (cl-defun appkit-media-image-with-resource
     (image resource &key (kind 'image) label (interaction 'media)
-           (autoplay t) muted inline-autoplay loop (animated 'auto)
-           resolve-function cache-key cache-directory cache-policy live
-           request-headers animation-loop-policy (fit 'contain)
-           (slot-key (bound-and-true-p appkit-projection-printing-key)))
+     (autoplay t) muted inline-autoplay loop (animated 'auto)
+     resolve-function cache-key cache-directory cache-policy live
+     request-headers animation-loop-policy (fit 'contain)
+     (slot-key (bound-and-true-p appkit-projection-printing-key)))
   "Return a poster copy of IMAGE prepared to display RESOURCE.
 Ordinary image descriptors are shallow-copied.  Native Canvas images are
 explicitly snapshotted with their pixels into a static poster; a Lisp-only
@@ -682,16 +691,26 @@ CACHE-KEY identifies content independently of expiring source URLs."
               (plist-put
                (cdr copy) :appkit-media-playback
                (appkit-media-playback-create
-                :resource resource :kind kind :label label
-                :interaction interaction :autoplay autoplay
-                :muted muted :inline-autoplay inline-autoplay :loop loop
-                :animation animated :animated-p (and animated-p t)
-                :resolve-function resolve-function :cache-key cache-key
-                :cache-directory cache-directory :cache-policy cache-policy
-                :live live :request-headers request-headers
-                :animation-loop-policy animation-loop-policy :fit fit)))
+                :resource resource
+                :kind kind
+                :label label
+                :interaction interaction
+                :autoplay autoplay
+                :muted muted
+                :inline-autoplay inline-autoplay
+                :loop loop
+                :animation animated
+                :animated-p (and animated-p t)
+                :resolve-function resolve-function
+                :cache-key cache-key
+                :cache-directory cache-directory
+                :cache-policy cache-policy
+                :live live
+                :request-headers request-headers
+                :animation-loop-policy animation-loop-policy
+                :fit fit)))
       (setcdr copy (plist-put (cdr copy) :appkit-media-slot-key
-                             (copy-tree slot-key)))
+                              (copy-tree slot-key)))
       copy)))
 
 (defun appkit-media-image-display-string (image fallback)
@@ -711,7 +730,9 @@ are inert until the containing text is mounted."
       (when prepared
         (put-text-property 0 (length string) 'appkit-media-occurrence
                            (appkit-media--occurrence-create
-                            :image image :span-length (length string) :slices 1)
+                            :image image
+                            :span-length (length string)
+                            :slices 1)
                            string))
       string)))
 
@@ -821,7 +842,9 @@ again so the rows follow the new line height."
                (occurrence
                 (and prepared
                      (appkit-media--occurrence-create
-                      :image render-image :span-length 1 :slices slice-count))))
+                      :image render-image
+                      :span-length 1
+                      :slices slice-count))))
     (cl-loop for slice-index below slice-count
              collect
              (let ((row
@@ -858,7 +881,8 @@ the image's protocol alt text.  HELP-ECHO describes ACTION."
          (occurrence
           (and prepared
                (appkit-media--occurrence-create
-                :image render-image :span-length (length label)
+                :image render-image
+                :span-length (length label)
                 :slices slice-count))))
       (dotimes (slice-index slice-count)
         (when (> slice-index 0)
@@ -1071,7 +1095,7 @@ Display is a separate step: call `appkit-media-insert-image-slices' or
          (image
           (if (eq (video-source-format file) 'lottie)
               (when-let* ((poster (appkit-media-lottie-poster
-                                  file safe-max-height safe-max-width)))
+                                   file safe-max-height safe-max-width)))
                 (plist-put (cdr poster) :appkit-media-nslices
                            target-height-characters)
                 poster)
@@ -1089,7 +1113,8 @@ Display is a separate step: call `appkit-media-insert-image-slices' or
              when (appkit-media-image-object-valid-p candidate)
              return candidate))))
     (appkit-media-image-with-resource
-     image `((file . ,file)) :interaction nil)))
+     image `((file . ,file))
+     :interaction nil)))
 
 (defun appkit-media-one-line-preview-image-from-file (file &optional max-width fit)
   "Prepare a nonblocking, one-row thumbnail for local FILE.
@@ -1127,12 +1152,16 @@ Display with `appkit-media-one-line-image-display-string'."
              (list 'image :type 'pbm :data "P1\n2 2\n0 1\n1 0\n"
                    :width width :height height :scale 1.0
                    :appkit-media-nslices 1 :appkit-media-thumbnail thumbnail)
-             `((file . ,file)) :interaction nil :fit fit))
+             `((file . ,file))
+             :interaction nil
+             :fit fit))
         (ignore-errors
           (appkit-media-image-with-resource
            (create-image file nil nil :height '(1 . ch)
                          :max-width width :scale 1.0 :appkit-media-nslices 1)
-           `((file . ,file)) :interaction nil :fit fit))))))
+           `((file . ,file))
+           :interaction nil
+           :fit fit))))))
 
 (defun appkit-media--bytes-prefix-p (bytes offset prefix-bytes)
   "Return non-nil when BYTES at OFFSET starts with PREFIX-BYTES."

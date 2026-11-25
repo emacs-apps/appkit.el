@@ -11,7 +11,8 @@
   (require 'appkit-translate-respond)
   (appkit-test-with-surface
     (let* ((credentials (respond-auth-credentials-create
-                         :access-token "test-token" :account-id "test-account"
+                         :access-token "test-token"
+                         :account-id "test-account"
                          :expires-at (+ (float-time) 3600)))
            (send (symbol-function 'respond-send))
            (requests (make-hash-table :test #'equal))
@@ -26,7 +27,7 @@
                  (lambda (client body &rest options)
                    (let ((request (apply send client body options)))
                      (puthash (plist-get (aref (plist-get (aref (plist-get body :input) 0)
-                                                            :content) 0)
+                                                          :content) 0)
                                          :text)
                               request requests)
                      request))))

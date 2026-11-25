@@ -352,9 +352,9 @@ Bind `inhibit-read-only' for authorized updates to a frozen draft."
       (error "Appkit chat compose status fields must be a list: %S" fields))
     (string-join
      (delq nil (mapcar (lambda (text)
-                        (when (and text (not (string-blank-p text)))
-                          (replace-regexp-in-string "[\n\r]+" " " (string-trim text))))
-                      (list context status)))
+                         (when (and text (not (string-blank-p text)))
+                           (replace-regexp-in-string "[\n\r]+" " " (string-trim text))))
+                       (list context status)))
      " · ")))
 
 (defun appkit-chat-compose--current-attachments ()
@@ -365,8 +365,6 @@ Bind `inhibit-read-only' for authorized updates to a frozen draft."
     (or (plist-get part :attachments)
         (appkit-chat-compose--callback-value
          appkit-chat-compose-attachments-function))))
-
-
 
 (defun appkit-chat-compose--frame-footer ()
   "Return generated footer text placed above the composer.
@@ -595,7 +593,7 @@ Navigation preserves the complete draft and its semantic generation."
 
 (cl-defun appkit-chat-compose-setup
     (&key app context-function status-fields-function attachments-function
-          parts-function footer-function)
+     parts-function footer-function)
   "Configure generated compose callbacks and refresh the current buffer.
 
 APP is an optional live appkit app that should own the compose Surface.

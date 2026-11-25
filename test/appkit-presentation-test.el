@@ -67,7 +67,10 @@
 (ert-deftest appkit-presentation-one-line-row-collapses-preview-newlines ()
   (with-temp-buffer
     (appkit-presentation-insert-one-line-row
-     (appkit-presentation-one-line-row-create :context "Group\nName" :preview (appkit-ui-one-line-preview-create :text "first line\nsecond line\r\nthird") :time "12:34")
+     (appkit-presentation-one-line-row-create
+      :context "Group\nName"
+      :preview (appkit-ui-one-line-preview-create :text "first line\nsecond line\r\nthird")
+      :time "12:34")
      :width 80
      :icon-slot-width 4
      :context-width-spec '(0.32 16 30))
@@ -294,7 +297,10 @@
   (with-temp-buffer
     (dolist (time '("" "Thu•" "29.06.26•"))
       (appkit-presentation-insert-one-line-row
-       (appkit-presentation-one-line-row-create :context "channel" :preview (appkit-ui-one-line-preview-create :text "preview") :time time)
+       (appkit-presentation-one-line-row-create
+        :context "channel"
+        :preview (appkit-ui-one-line-preview-create :text "preview")
+        :time time)
        :width 80
        :time-slot-width 9))
     (let (targets)
@@ -394,7 +400,9 @@
     (should (equal '(space :align-to 40)
                    (get-text-property 0 'display aligned)))
     (should-error
-     (appkit-geometry-display-space :columns 1 :pixels 2))))
+     (appkit-geometry-display-space
+      :columns 1
+      :pixels 2))))
 
 (ert-deftest appkit-geometry-window-width-uses-remapped-width-and-margins ()
   (let* ((win (selected-window))

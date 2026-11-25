@@ -62,7 +62,9 @@
     :label "Note"
     :indent 2
     :face 'shadow)
-   (appkit-directory-entry-create :key 'gap :role 'spacer)))
+   (appkit-directory-entry-create
+    :key 'gap
+    :role 'spacer)))
 
 (ert-deftest appkit-directory-renders-flat-roles-with-stable-properties ()
   (appkit-directory-test--with-surface
@@ -346,12 +348,18 @@
     (should-error
      (appkit-directory-reconcile
       surface
-      (list (appkit-directory-entry-create :key "x" :role 'tree))))
+      (list (appkit-directory-entry-create
+             :key "x"
+             :role 'tree))))
     (should-error
      (appkit-directory-reconcile
       surface
-      (list (appkit-directory-entry-create :key "x" :role 'note)
-            (appkit-directory-entry-create :key "x" :role 'note))))
+      (list (appkit-directory-entry-create
+             :key "x"
+             :role 'note)
+            (appkit-directory-entry-create
+             :key "x"
+             :role 'note))))
     (should-error
      (appkit-directory-reconcile
       surface
@@ -371,10 +379,15 @@
   (appkit-directory-test--with-surface
     (let* ((result (list nil))
            (entry (appkit-directory-entry-create
-                   :key 'retry :role 'item :section-key 'requests :item-p t
-                   :label "Retry" :primary-action (list #'setcar result 'retried))))
+                   :key 'retry
+                   :role 'item
+                   :section-key 'requests
+                   :item-p t
+                   :label "Retry"
+                   :primary-action (list #'setcar result 'retried))))
       (appkit-directory-configure
-       surface :action-rows-p t
+       surface
+       :action-rows-p t
        :activate-function (lambda (&rest _) (ert-fail "Unexpected item adapter")))
       (appkit-directory-reconcile surface (list entry))
       (should-not (car result))
@@ -387,7 +400,9 @@
     (should-error
      (appkit-directory-reconcile
       surface (list (appkit-directory-entry-create
-                     :key 'note :role 'note :primary-action '(ignore)))))))
+                     :key 'note
+                     :role 'note
+                     :primary-action '(ignore)))))))
 
 (ert-deftest appkit-directory-rejects-invalid-primary-actions ()
   (appkit-directory-test--with-surface
@@ -417,7 +432,8 @@
           seen)
       (setf (appkit-directory-entry-markable-p (nth 2 entries)) nil)
       (appkit-directory-configure
-       surface :operation-function
+       surface
+       :operation-function
        (lambda (_surface operation targets)
          (push (list operation targets) seen)))
       (appkit-directory-reconcile surface entries)
@@ -442,7 +458,8 @@
   (appkit-directory-test--with-surface
     (let (seen)
       (appkit-directory-configure
-       surface :operation-function
+       surface
+       :operation-function
        (lambda (&rest _) (setq seen t)))
       (appkit-directory-reconcile surface (appkit-directory-test--entries t))
       (goto-char (point-min))
@@ -476,7 +493,8 @@
       (should (equal "    icon " (get-text-property (point) 'wrap-prefix)))
       (forward-char 1)
       (appkit-directory-reconcile
-       surface entries :force-keys '((item . "one")))
+       surface entries
+       :force-keys '((item . "one")))
       (should (eq (char-after) ?n))
       (beginning-of-line)
       (should (eq (char-after) ?O))
@@ -495,8 +513,11 @@
       (cl-labels
           ((insert-row ()
              (appkit-presentation-insert-one-line-row
-              row :width 70 :icon-slot-width 0
-              :context-width-spec '(0.45 20) :time-slot-width 6))
+              row
+              :width 70
+              :icon-slot-width 0
+              :context-width-spec '(0.45 20)
+              :time-slot-width 6))
            (layout (start)
              (list (buffer-substring-no-properties start (point-max))
                    (let (displays)
@@ -514,7 +535,8 @@
             (setq baseline (layout start))))
         (appkit-directory-test--with-surface
           (appkit-directory-configure
-           surface :entry-inserter
+           surface
+           :entry-inserter
            (lambda (_surface _entry)
              (should (= 8 (appkit-geometry-current-column)))
              (insert-row)
@@ -522,7 +544,9 @@
           (appkit-directory-reconcile
            surface
            (list (appkit-directory-entry-create
-                  :key 'row :role 'note :indent 8)))
+                  :key 'row
+                  :role 'note
+                  :indent 8)))
           (should (equal baseline (layout (point-min))))
           (goto-char (point-min))
           (should (eq (char-after) ?\[))
@@ -548,7 +572,8 @@
   (appkit-directory-test--with-surface
     (let ((changes 0))
       (appkit-directory-configure
-       surface :fold-function
+       surface
+       :fold-function
        (lambda (_surface _entry _expanded) (cl-incf changes)))
       (appkit-directory-reconcile surface (appkit-directory-test--entries t))
       (goto-char (point-min))
@@ -655,13 +680,18 @@
     (should (equal '("captured")
                    (appkit-directory-target-keys
                     :captured '("captured")
-                    :region '("region") :marked '("marked") :point "point")))
+                    :region '("region")
+                    :marked '("marked")
+                    :point "point")))
     (should-not
      (appkit-directory-target-keys
-      :region nil :marked '("marked") :point "point"))
+      :region nil
+      :marked '("marked")
+      :point "point"))
     (should (equal '("marked")
                    (appkit-directory-target-keys
-                    :marked '("marked") :point "point")))))
+                    :marked '("marked")
+                    :point "point")))))
 
 (ert-deftest appkit-directory-mark-all-toggle-and-clear ()
   (appkit-directory-test--with-surface

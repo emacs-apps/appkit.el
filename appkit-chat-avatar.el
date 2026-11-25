@@ -152,7 +152,7 @@ to the rendered width; add no visible padding or separator."
              image (appkit-media-ch-height-spec 1)))
            (properties (cdr render-image)))
       (dolist (property '(:width :max-width :max-height
-                         :appkit-chat-avatar-char-width))
+                          :appkit-chat-avatar-char-width))
         (cl-remf properties property))
       (setq properties (plist-put properties :scale 1.0))
       (setcdr render-image properties)

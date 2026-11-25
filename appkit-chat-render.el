@@ -44,7 +44,7 @@ Retired evidence never promotes a node twice; ambiguous live promotions fail."
 
 (cl-defun appkit-chat-renderer-create
     (&key ensure project rekeys frame result before-render after-render resource-request
-          mount unmount (geometry-mode 'redraw) defer-while-mark-active)
+     mount unmount (geometry-mode 'redraw) defer-while-mark-active)
   "Create a Generated Renderer using the shared chat timeline.
 ENSURE and PROJECT receive Surface, pass-scoped App read view, and committed
 Surface model.  ENSURE configures the timeline; PROJECT returns its rows.
@@ -77,7 +77,8 @@ the composer, selection and semantic position through the chat timeline."
                   (effective (if initial
                                  (appkit-projection-change-merge
                                   change (appkit-projection-change-create
-                                          :full-p t :frame-p t))
+                                          :full-p t
+                                          :frame-p t))
                                change)))
              (funcall
               (if (and reset (appkit-chat-timeline--current-state))
@@ -111,8 +112,10 @@ the composer, selection and semantic position through the chat timeline."
                                           next
                                           (append (appkit-projection-change-rekeys effective)
                                                   (when rekeys (funcall rekeys surface view model next))))))
-                          (appkit-chat-timeline-sync next :force-keys force-keys
-                                                     :changed-resources resources :rekeys mappings)
+                          (appkit-chat-timeline-sync next
+                                                     :force-keys force-keys
+                                                     :changed-resources resources
+                                                     :rekeys mappings)
                           (setq rows next))
                       (appkit-chat-timeline-invalidate
                        (append force-keys (appkit-chat-timeline-dependent-keys resources))
@@ -140,7 +143,9 @@ the composer, selection and semantic position through the chat timeline."
        :recover (lambda (surface view model _condition)
                   (setq rows nil initialized nil)
                   (render surface view model
-                          (appkit-projection-change-create :full-p t :frame-p t) t))
+                          (appkit-projection-change-create
+                           :full-p t
+                           :frame-p t) t))
        :unmount (lambda (surface)
                   (setq rows nil initialized nil)
                   (when unmount (funcall unmount surface)))))))

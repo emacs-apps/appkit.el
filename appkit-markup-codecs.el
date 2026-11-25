@@ -551,8 +551,7 @@
                       (stringp bullet)
                       (string-match "[0-9]+" bullet)
                       (string-to-number (match-string 0 bullet)))))
-           (push (appkit-markup-list style items
-                                     :start start) blocks)))
+           (push (appkit-markup-list style items :start start) blocks)))
         ('table
          (push (if (and (plist-get context :table)
                         (eq (org-element-property :type node) 'org))

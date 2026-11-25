@@ -103,8 +103,8 @@ COUNT is a reliable message count, never a mention or notification badge.
 When COUNT is unknown (nil), UNREAD-P can indicate unread messages without
 inventing a count.  A known zero count has no header component."
   (when-let* ((text (cond
-                    ((and (integerp count) (> count 0)) (format "Unread: %d" count))
-                    ((and (null count) unread-p) "Unread"))))
+                     ((and (integerp count) (> count 0)) (format "Unread: %d" count))
+                     ((and (null count) unread-p) "Unread"))))
     (propertize text 'face 'bold)))
 
 (defun appkit-chat-read-target (&optional position eligible-p)

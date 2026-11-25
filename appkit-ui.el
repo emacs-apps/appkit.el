@@ -317,8 +317,11 @@ have the same meaning as in `appkit-ui-add-action'."
                       (get-char-property position 'keymap)
                       (get-char-property position 'local-map))
             (appkit-ui-add-action
-             position next action :help-echo help-echo :properties properties
-             :face face :mouse-face mouse-face))
+             position next action
+             :help-echo help-echo
+             :properties properties
+             :face face
+             :mouse-face mouse-face))
           (setq position next))))))
 
 (defvar appkit-ui-button-map
@@ -331,7 +334,7 @@ have the same meaning as in `appkit-ui-add-action'."
   "Native text-button map owning both Return events and primary clicks.")
 
 (cl-defun appkit-ui-insert-action-button (label action
-                                                &key face help-echo properties)
+                                          &key face help-echo properties)
   "Insert clickable button LABEL calling ACTION.
 
 ACTION is a zero-argument function or (FUNCTION ARG...) call value.
@@ -506,8 +509,12 @@ prefix for subsequent card rows."
          (first-indent (appkit-ui-prefix-string line-state t default-indent))
          (rest-indent (appkit-ui-prefix-string line-state nil default-indent)))
     (appkit-ui-make-prefix-state
-     (appkit-ui-card-line-prefix :face face :indent first-indent)
-     (appkit-ui-card-line-prefix :face face :indent rest-indent))))
+     (appkit-ui-card-line-prefix
+      :face face
+      :indent first-indent)
+     (appkit-ui-card-line-prefix
+      :face face
+      :indent rest-indent))))
 
 (cl-defun appkit-ui-insert-card
     (inserter &key prefix border-face action help-echo properties)
@@ -609,7 +616,7 @@ to every source character."
 
 (cl-defun appkit-ui-apply-source-line-prefix
     (line-start line-end source-start source-end prefix
-                &key continuation-prefix properties)
+     &key continuation-prefix properties)
   "Present a copyable source marker with PREFIX on one line.
 
 LINE-START..LINE-END is the complete line span.  SOURCE-START..SOURCE-END is a
@@ -880,8 +887,8 @@ newline."
              head-length))))))))
 
 (cl-defun appkit-ui-render-list-view (&key title summary loading-note
-                                           items item-inserter empty-text
-                                           footer-lines)
+                                      items item-inserter empty-text
+                                      footer-lines)
   "Render a simple list view block in current buffer.
 
   TITLE, SUMMARY and LOADING-NOTE are optional header lines.

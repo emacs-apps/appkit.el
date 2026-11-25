@@ -124,8 +124,7 @@ When ALLOW-NIL is non-nil, preserve nil."
 
 (defun appkit-markup-paragraph (children)
   "Return a paragraph with owned inline CHILDREN."
-  (appkit-markup--paragraph-create
-   :children (appkit-markup--proper-list children 'invalid-inline-children)))
+  (appkit-markup--paragraph-create :children (appkit-markup--proper-list children 'invalid-inline-children)))
 
 (defun appkit-markup-heading (level children)
   "Return a level LEVEL heading with owned inline CHILDREN."
@@ -137,8 +136,7 @@ When ALLOW-NIL is non-nil, preserve nil."
 
 (defun appkit-markup-quote (blocks)
   "Return a quote with owned child BLOCKS."
-  (appkit-markup--quote-create
-   :blocks (appkit-markup--proper-list blocks 'invalid-blocks)))
+  (appkit-markup--quote-create :blocks (appkit-markup--proper-list blocks 'invalid-blocks)))
 
 (cl-defun appkit-markup-list (style items &key start)
   "Return a list of STYLE containing owned ITEMS.
@@ -157,8 +155,7 @@ and is meaningful only for ordered lists."
 
 (defun appkit-markup-list-item (blocks)
   "Return a list item with owned child BLOCKS."
-  (appkit-markup--list-item-create
-   :blocks (appkit-markup--proper-list blocks 'invalid-blocks)))
+  (appkit-markup--list-item-create :blocks (appkit-markup--proper-list blocks 'invalid-blocks)))
 
 (defun appkit-markup-preformatted (text &optional language)
   "Return a preformatted block containing exact TEXT and optional LANGUAGE."
@@ -295,10 +292,9 @@ When LINK-LABEL-P is non-nil, accept styled text nodes only."
     (appkit-markup--invalid 'invalid-list-item path))
   (appkit-markup--enter item active path)
   (unwind-protect
-      (appkit-markup--list-item-create
-       :blocks (appkit-markup--normalize-blocks
-                (appkit-markup-list-item-blocks item) active
-                (append path '(blocks))))
+      (appkit-markup--list-item-create :blocks (appkit-markup--normalize-blocks
+                                                (appkit-markup-list-item-blocks item) active
+                                                (append path '(blocks))))
     (appkit-markup--leave item active)))
 
 (defun appkit-markup--normalize-blocks (blocks active path)
@@ -330,8 +326,7 @@ When LINK-LABEL-P is non-nil, accept styled text nodes only."
                      (appkit-markup--normalize-inlines
                       (appkit-markup-paragraph-children node) active
                       (append path '(children)))))
-          (appkit-markup--paragraph-create
-           :children children)))
+          (appkit-markup--paragraph-create :children children)))
        ((appkit-markup-heading-p node)
         (let ((level (appkit-markup-heading-level node)))
           (unless (and (integerp level) (<= 1 level 6))
@@ -348,8 +343,7 @@ When LINK-LABEL-P is non-nil, accept styled text nodes only."
                      (appkit-markup--normalize-blocks
                       (appkit-markup-quote-blocks node) active
                       (append path '(blocks)))))
-          (appkit-markup--quote-create
-           :blocks blocks)))
+          (appkit-markup--quote-create :blocks blocks)))
        ((appkit-markup-list-p node)
         (let ((style (appkit-markup-list-style node))
               (start (appkit-markup-list-start node))
@@ -394,10 +388,9 @@ When LINK-LABEL-P is non-nil, accept styled text nodes only."
 
 (defun appkit-markup-document (blocks)
   "Return a normalized semantic document containing BLOCKS."
-  (appkit-markup--document-create
-   :blocks (appkit-markup--normalize-blocks
-            (appkit-markup--proper-list blocks 'invalid-blocks)
-            (make-hash-table :test #'eq) '(blocks))))
+  (appkit-markup--document-create :blocks (appkit-markup--normalize-blocks
+                                           (appkit-markup--proper-list blocks 'invalid-blocks)
+                                           (make-hash-table :test #'eq) '(blocks))))
 
 (defun appkit-markup-normalize (document)
   "Return a normalized owned copy of markup DOCUMENT."

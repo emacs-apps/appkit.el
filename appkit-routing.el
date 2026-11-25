@@ -59,8 +59,10 @@
   "Return an internal reply route to exact runtime address TARGET."
   (unless (appkit-runtime-address-p target)
     (signal 'wrong-type-argument (list 'appkit-runtime-address-p target)))
-  (appkit-reply-route--create :target target :correlation correlation
-                               :request-scope request-scope))
+  (appkit-reply-route--create
+   :target target
+   :correlation correlation
+   :request-scope request-scope))
 
 (defun appkit-routing--target-address (target)
   "Return TARGET's exact runtime address, or signal a type error."
@@ -120,7 +122,9 @@ ordinary routing failures still report to SENDER."
               (appkit-routing--admit
                target
                (if scope
-                   (appkit-effect--scoped-message-create :scope scope :payload message)
+                   (appkit-effect--scoped-message-create
+                    :scope scope
+                    :payload message)
                  message)
                'command source-address source-revision request-route)))
         (unless (eq outcome 'enqueued)
@@ -134,7 +138,9 @@ ordinary routing failures still report to SENDER."
                    (appkit-loop--post-control-addressed
                     sender
                     (appkit-delivery-report--create
-                     :outcome outcome :target target :message message
+                     :outcome outcome
+                     :target target
+                     :message message
                      :correlation reply-correlation)
                     (appkit-loop-incarnation sender) nil 'runtime)))
               (unless (eq report-outcome 'enqueued)
@@ -148,11 +154,16 @@ lane is full.  Authority remains live until the owner handles the report."
   (when (appkit-effect--current-p scope)
     (let* ((owner (appkit-effect--runtime-loop (appkit-effect--instance-runtime scope)))
            (report (appkit-delivery-report--create
-                    :outcome outcome :target target :message message :reason reason
+                    :outcome outcome
+                    :target target
+                    :message message
+                    :reason reason
                     :correlation (or correlation (appkit-effect--instance-key scope))))
            (admission
             (appkit-loop--post-control-addressed
-             owner (appkit-effect--scoped-message-create :scope scope :payload report)
+             owner (appkit-effect--scoped-message-create
+                    :scope scope
+                    :payload report)
              (appkit-loop-incarnation owner) nil 'runtime)))
       (unless (eq admission 'enqueued)
         (error "Required request report admission failed: %S" admission)))))

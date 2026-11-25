@@ -360,7 +360,7 @@ column."
 
 (cl-defun appkit-discussion-insert-entry
     (entry &key width avatar-pixel-size (indent-width 4) (separate-p t)
-           (avatar-p t))
+     (avatar-p t))
   "Insert one threaded discussion ENTRY and return its buffer span.
 
 WIDTH is the common right edge used by the timestamp.  AVATAR-PIXEL-SIZE
@@ -476,8 +476,7 @@ Appkit prefix helpers instead of inserting it into buffer text."
     (if-let* ((body-inserter (appkit-discussion-entry-body-inserter entry)))
         (funcall body-inserter body-prefix properties)
       ;; Keep the lower avatar slice visible for body-less entries.
-      (appkit-ui-insert-prefixed-lines body-prefix ""
-                                       :properties properties))
+      (appkit-ui-insert-prefixed-lines body-prefix "" :properties properties))
     (when-let* ((footer (appkit-discussion-entry-footer entry)))
       (unless (string-empty-p footer)
         (appkit-ui-insert-prefixed-lines

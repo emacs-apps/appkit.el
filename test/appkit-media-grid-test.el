@@ -29,12 +29,16 @@
               (appkit-media-insert-grid
                (list (appkit-media-grid-cell-create
                       :image (appkit-media-grid-test--image 3 8)
-                      :action first :properties '(item first))
+                      :action first
+                      :properties '(item first))
                      (appkit-media-grid-cell-create
                       :image (appkit-media-grid-test--image 1 5)
-                      :action second :properties '(item second)
+                      :action second
+                      :properties '(item second)
                       :help-echo "Second"))
-               :gap 4 :prefix prefix :prefix-face 'shadow)))
+               :gap 4
+               :prefix prefix
+               :prefix-face 'shadow)))
         (should (equal span '(1 . 12)))
         (should (equal (buffer-string) "   \n   \n   "))
         (dotimes (row 3)
@@ -73,8 +77,10 @@
                      :image (appkit-media-grid-test--image 2 4)
                      :properties '(item bottom))))
             tall-image)
-        (appkit-media-insert-grid cells :bands '((0 1) (0 2))
-                                  :band-slices 2 :gap 2)
+        (appkit-media-insert-grid cells
+                                  :bands '((0 1) (0 2))
+                                  :band-slices 2
+                                  :gap 2)
         (dotimes (row 4)
           (let* ((start (+ 1 (* row 4)))
                  (left (get-text-property start 'display))
@@ -94,8 +100,11 @@
   (with-temp-buffer
     (let* ((fallback (propertize "alt" 'face 'shadow))
            (cell (appkit-media-grid-cell-create
-                  :fallback fallback :properties '(item text))))
-      (appkit-media-insert-grid (list cell) :band-slices 2 :prefix " > ")
+                  :fallback fallback
+                  :properties '(item text))))
+      (appkit-media-insert-grid (list cell)
+                                :band-slices 2
+                                :prefix " > ")
       (should (equal (buffer-string) "alt\n   "))
       (should (eq (get-text-property 1 'face) 'shadow))
       (should (eq (get-text-property 5 'item) 'text))

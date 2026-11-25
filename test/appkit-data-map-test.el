@@ -6,10 +6,10 @@
   (let* ((values (cl-loop for i below 300 collect (cons (list "message" i) (list :text i))))
          (before (appkit-data-map-edit appkit-data-map-empty values))
          (after (appkit-data-map-edit before
-                  (list (cons '("message" 0) nil)
-                        (cons '("message" 1) appkit-data-delete)
-                        (cons '("message" 300) 'new)
-                        (cons '("message" 300) 'newer)))))
+                                      (list (cons '("message" 0) nil)
+                                            (cons '("message" 1) appkit-data-delete)
+                                            (cons '("message" 300) 'new)
+                                            (cons '("message" 300) 'newer)))))
     (should (= 300 (appkit-data-map-count before) (appkit-data-map-count after)))
     (should (equal (appkit-data-map-get before '("message" 0)) '(:text 0)))
     (should-not (appkit-data-map-get after '("message" 0) 'missing))
@@ -33,10 +33,10 @@
   (cl-letf (((symbol-function 'appkit-data--hash)
              (lambda (key) (pcase key ('far 1024) ('near 32) (_ 0)))))
     (let* ((before (appkit-data-map-edit appkit-data-map-empty
-                     '((a . 1) (b . 2) (c . 3) (near . 4) (far . 5))))
+                                         '((a . 1) (b . 2) (c . 3) (near . 4) (far . 5))))
            (after (appkit-data-map-edit before
-                    (list (cons 'b 20) (cons 'a appkit-data-delete)
-                          (cons 'near appkit-data-delete) (cons 'far appkit-data-delete))))
+                                        (list (cons 'b 20) (cons 'a appkit-data-delete)
+                                              (cons 'near appkit-data-delete) (cons 'far appkit-data-delete))))
            (last (appkit-data-map-remove after 'c)))
       (should (= 5 (appkit-data-map-count before)))
       (should (= 2 (appkit-data-map-count after)))
@@ -75,7 +75,7 @@
 
 (ert-deftest appkit-data-map-diff-skips-an-unchanged-large-collection ()
   (let* ((before (appkit-data-map-edit appkit-data-map-empty
-                   (cl-loop for i below 5000 collect (cons i i))))
+                                       (cl-loop for i below 5000 collect (cons i i))))
          (after (appkit-data-map-set before 2345 'updated))
          (hash-function (symbol-function 'appkit-data--hash))
          (calls 0))
@@ -83,4 +83,5 @@
                (lambda (key) (cl-incf calls) (funcall hash-function key))))
       (should (equal (appkit-data-map-diff before after) '((2345 2345 updated))))
       (should (< calls 64)))))
+
 (provide 'appkit-data-map-test)

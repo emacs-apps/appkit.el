@@ -484,7 +484,8 @@
   (let (loop after-runs)
     (setq loop
           (appkit-loop-create
-           :model nil :mailbox-capacity 1
+           :model nil
+           :mailbox-capacity 1
            :update
            (lambda (model message)
              (appkit-loop-accept (append model (list message))))

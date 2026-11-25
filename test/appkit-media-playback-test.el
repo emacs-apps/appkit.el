@@ -15,8 +15,12 @@
          (image (appkit-media-image-with-resource
                  '(image :type png :data "")
                  resource
-                 :kind 'video :label "Canvas"
-                 :autoplay nil :muted t :inline-autoplay t :loop t
+                 :kind 'video
+                 :label "Canvas"
+                 :autoplay nil
+                 :muted t
+                 :inline-autoplay t
+                 :loop t
                  :cache-key 'spotify-canvas
                  :cache-directory "/tmp/verse-media"
                  :cache-policy 'automatic
@@ -36,8 +40,11 @@
 (ert-deftest appkit-media-playback-presentation-uses-plan-policy ()
   (let* ((plan (appkit-media-playback-create
                 :resource '((url . "https://cdn.example/episode.mp4"))
-                :kind 'video :label "Episode"
-                :muted t :loop t :live nil
+                :kind 'video
+                :label "Episode"
+                :muted t
+                :loop t
+                :live nil
                 :cache-key 'episode-video
                 :cache-directory "/tmp/verse-media"
                 :cache-policy 'automatic
@@ -49,7 +56,8 @@
                  :presentation)))
       (should (eq :presentation
                   (appkit-media-playback-presentation-create
-                   plan :start nil))))
+                   plan
+                   :start nil))))
     (should (equal '((url . "https://cdn.example/episode.mp4"))
                    (car captured)))
     (let ((args (cdr captured)))
@@ -71,23 +79,33 @@
   (let ((appkit-media-inline-animation-enabled t))
     (should-not
      (appkit-media--playback-inline-autoplay-p
-      (appkit-media-playback-create :kind 'video :autoplay t)))
+      (appkit-media-playback-create
+       :kind 'video
+       :autoplay t)))
     (should
      (appkit-media--playback-inline-autoplay-p
       (appkit-media-playback-create
-       :kind 'video :autoplay t :inline-autoplay t)))
+       :kind 'video
+       :autoplay t
+       :inline-autoplay t)))
     (should
      (appkit-media--playback-inline-autoplay-p
       (appkit-media-playback-create
-       :kind 'video :autoplay nil :inline-autoplay t)))
+       :kind 'video
+       :autoplay nil
+       :inline-autoplay t)))
     (should-not
      (appkit-media--playback-inline-autoplay-p
       (appkit-media-playback-create
-       :kind 'image :autoplay t :animated-p nil)))
+       :kind 'image
+       :autoplay t
+       :animated-p nil)))
     (should
      (appkit-media--playback-inline-autoplay-p
       (appkit-media-playback-create
-       :kind 'image :autoplay t :animated-p t)))))
+       :kind 'image
+       :autoplay t
+       :animated-p t)))))
 
 (ert-deftest appkit-media-video-session-forwards-loop-policy ()
   (let (captured)
@@ -98,7 +116,10 @@
       (let ((session
              (appkit-media-video-session-create
               '((url . "https://cdn.example/loop.mp4"))
-              "Loop" :kind 'video :loop t :muted t)))
+              "Loop"
+              :kind 'video
+              :loop t
+              :muted t)))
         (should (eq :native-session
                     (appkit-media-video-session-video-session session)))))
     (should (equal "https://cdn.example/loop.mp4" (car captured)))
@@ -108,8 +129,11 @@
 (ert-deftest appkit-media-playback-session-uses-plan-policy ()
   (let* ((plan (appkit-media-playback-create
                 :resource '((url . "https://cdn.example/session.mp4"))
-                :kind 'video :label "Session"
-                :muted t :loop t :live nil
+                :kind 'video
+                :label "Session"
+                :muted t
+                :loop t
+                :live nil
                 :cache-key 'session
                 :cache-directory "/tmp/verse-media"
                 :cache-policy 'automatic
@@ -121,7 +145,8 @@
                  :session)))
       (should (eq :session
                   (appkit-media-playback-session-create
-                   plan :owner 'owner))))
+                   plan
+                   :owner 'owner))))
     (should (equal '((url . "https://cdn.example/session.mp4"))
                    (car captured)))
     (let ((args (cddr captured)))

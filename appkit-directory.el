@@ -136,14 +136,14 @@ Return nil when the current buffer has no directory surface."
 
 (cl-defun appkit-directory-configure
     (surface &key
-             (entry-inserter nil entry-inserter-p)
-             (item-inserter nil item-inserter-p)
-             (activate-function nil activate-function-p)
-             (fold-function nil fold-function-p)
-             (operation-function nil operation-function-p)
-             (action-rows-p nil action-rows-p-supplied-p)
-             (anchor-property nil anchor-property-p)
-             (mark-indicator nil mark-indicator-p))
+     (entry-inserter nil entry-inserter-p)
+     (item-inserter nil item-inserter-p)
+     (activate-function nil activate-function-p)
+     (fold-function nil fold-function-p)
+     (operation-function nil operation-function-p)
+     (action-rows-p nil action-rows-p-supplied-p)
+     (anchor-property nil anchor-property-p)
+     (mark-indicator nil mark-indicator-p))
   "Configure adapter callbacks and position ownership for SURFACE.
 
 ENTRY-INSERTER receives SURFACE and every non-spacer ENTRY after Appkit has
@@ -203,8 +203,8 @@ rows; nil disables the visual indicator."
 
 (cl-defun appkit-directory-initialize
     (&key fold-state
-          (selection nil selection-p)
-          (mark-indicator "* "))
+     (selection nil selection-p)
+     (mark-indicator "* "))
   "Initialize and return a fresh directory surface in the current buffer.
 
 FOLD-STATE may be an existing hash table whose overrides should be shared by
@@ -461,9 +461,9 @@ With prefix argument ALL-P, clear every mark."
 
 (cl-defun appkit-directory-target-keys
     (&key (captured nil captured-p)
-          (region nil region-p)
-          (marked nil marked-p)
-          (point nil point-p))
+     (region nil region-p)
+     (marked nil marked-p)
+     (point nil point-p))
   "Return operation target keys with stable-key precedence.
 An explicit CAPTURED snapshot wins, then an explicit REGION, then MARKED,
 then POINT.  An active empty region never falls back to marks or point."
@@ -1020,8 +1020,8 @@ Entry indentation defines the visible outline, including nested groups."
                             (appkit-directory-surface-entries surface))))
     (when folds
       (let* ((depth (apply #'min (mapcar (lambda (it)
-                                          (or (appkit-directory-entry-indent it) 0))
-                                        folds)))
+                                           (or (appkit-directory-entry-indent it) 0))
+                                         folds)))
              (roots (seq-filter
                      (lambda (it) (= depth (or (appkit-directory-entry-indent it) 0)))
                      folds))

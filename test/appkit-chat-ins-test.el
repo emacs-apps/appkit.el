@@ -8,7 +8,8 @@
   (with-temp-buffer
     (let* ((author-face '(:foreground "#123456"))
            (preview (appkit-ui-one-line-preview-create
-                     :label "Alice" :label-face author-face
+                     :label "Alice"
+                     :label-face author-face
                      :text (concat (propertize "@Bob" 'face '(:foreground "#654321"))
                                    " original\nmessage with a long continuation")))
            (target '(:event "original"))
@@ -16,7 +17,8 @@
            activated)
       (let ((span
              (appkit-chat-ins-insert-reply-preview
-              preview 24 :prefix prefix
+              preview 24
+              :prefix prefix
               :action (lambda () (setq activated target)))))
         (goto-char (car span))
         (search-forward "Alice")

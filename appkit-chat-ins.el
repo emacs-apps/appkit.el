@@ -67,13 +67,14 @@ client-owned identity.  Return the span including its terminating newline."
     (setf (appkit-ui-one-line-preview-separator model) ">")
     (let* ((fragment
             (appkit-ui-render-one-line-preview
-             model (max 0 (- width 2)) :face 'appkit-chat-inline-reply))
+             model (max 0 (- width 2))
+             :face 'appkit-chat-inline-reply))
            (author-length
             (length (appkit-ui-one-line-text (appkit-ui-one-line-preview-label model)))))
       (add-face-text-property
        0 (min author-length (length fragment)) 'appkit-chat-reply-author 'append fragment)
       (let ((label (concat (propertize (truncate-string-to-width "↩ " (max 0 width))
-                                     'face 'appkit-chat-inline-reply)
+                                       'face 'appkit-chat-inline-reply)
                            fragment)))
         (if action
             (appkit-ui-insert-action-button label action :help-echo help-echo)
@@ -116,7 +117,7 @@ content faces and buffer text.  Selection ownership remains with the caller."
 
 (cl-defun appkit-chat-ins-insert-right-aligned-text
     (text target-width &key face (right-align-p t) left-prefix-width
-          right-edge-margin (minimum-gap 2) (overflow-newline-p t))
+     right-edge-margin (minimum-gap 2) (overflow-newline-p t))
   "Insert TEXT at the right edge of TARGET-WIDTH and return its span.
 
 FACE styles TEXT.  When RIGHT-ALIGN-P is nil, insert one ordinary separating
@@ -148,17 +149,17 @@ right-aligned line."
                (propertize
                 " " 'display
                 `(space :align-to
-                  (- right
-                     (,(+ tail-width
-                          (max 0 right-edge-margin))
-                      . width)))))
+                        (- right
+                           (,(+ tail-width
+                                (max 0 right-edge-margin))
+                            . width)))))
             (appkit-geometry-insert-alignment-space target-column)))
       (insert " "))
     (insert rendered)
     (cons start (point))))
 
 (defun appkit-chat-ins-insert-full-width-divider (label face target-width
-                                                        &optional properties)
+                                                  &optional properties)
   "Insert a centered divider for LABEL spanning TARGET-WIDTH columns.
 
 FACE is applied to the entire inserted span.  PROPERTIES is an optional plist
@@ -216,7 +217,9 @@ inserted span as (START . END)."
       (insert bars " " core " " bars)
       (add-face-text-property start (point) face t)
       (appkit-chat-ins-insert-right-aligned-text
-       time width :face (or time-face face) :overflow-newline-p nil)
+       time width
+       :face (or time-face face)
+       :overflow-newline-p nil)
       (insert "\n")
       (add-text-properties
        start (point)
@@ -226,8 +229,8 @@ inserted span as (START . END)."
 
 (cl-defun appkit-chat-ins-insert-reaction-line
     (reactions &key prefix selected-face unselected-face line-face
-               label-function selected-p-function action-function
-               help-echo-function)
+     label-function selected-p-function action-function
+     help-echo-function)
   "Insert one reaction chip line for REACTIONS.
 
 PREFIX is applied with `appkit-ui-apply-line-prefix'.  SELECTED-FACE and
@@ -279,11 +282,10 @@ empty."
   (cond
    ((appkit-ui-prefix-state-p prefix) prefix)
    ((stringp prefix) (appkit-ui-make-prefix-state prefix prefix))
-   (t (appkit-ui-card-prefix-state
-       :face border-face))))
+   (t (appkit-ui-card-prefix-state :face border-face))))
 
 (cl-defun appkit-chat-ins-insert-prefixed-line (text &key prefix face properties
-                                                     action help-echo)
+                                                action help-echo)
   "Insert TEXT as one prefixed line and return its span.
 
 PREFIX controls the display prefix.  FACE and PROPERTIES style the line.
@@ -382,7 +384,7 @@ controls only the visual track width."
 
 (cl-defun appkit-chat-ins-insert-voice-note
     (&key state duration-seconds played-seconds status-text (bar-width 12)
-          prefix face properties action help-echo)
+     prefix face properties action help-echo)
   "Insert one protocol-neutral interactive voice-note control.
 
 The backend supplies semantic STATE, DURATION-SECONDS, PLAYED-SECONDS, and an
@@ -490,8 +492,8 @@ paused transfer uses a pause tip.  Clients own what the ratio means."
 
 (cl-defun appkit-chat-ins-insert-transfer
     (&key direction state progress bytes-done bytes-total
-          action action-label help-echo prefix face properties
-          (bar-width 10))
+     action action-label help-echo prefix face properties
+     (bar-width 10))
   "Insert one protocol-neutral transfer control line.
 
 DIRECTION, STATE, PROGRESS, BYTES-DONE, BYTES-TOTAL, and BAR-WIDTH are
@@ -564,8 +566,8 @@ space."
 
 (cl-defun appkit-chat-ins-insert-media-card
     (&key kind title details meta status transfer prefix border-face
-          title-face meta-face properties context open-action
-          open-help-echo body-inserter)
+     title-face meta-face properties context open-action
+     open-help-echo body-inserter)
   "Insert one backend-neutral compact media card.
 
 KIND, TITLE, DETAILS, META, and STATUS describe presentation only.

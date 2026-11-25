@@ -28,7 +28,9 @@
                       (insert (appkit-ewoc-test-entry-text entry) "\n")))
                   nil nil t))
            (entry (lambda (key text)
-                    (appkit-ewoc-test-entry-create :key key :text text)))
+                    (appkit-ewoc-test-entry-create
+                     :key key
+                     :text text)))
            (key-fn #'appkit-ewoc-test-entry-key)
            nodes a-node b-node)
       (setq nodes
@@ -65,7 +67,9 @@
                     (cl-incf prints)
                     (insert (appkit-ewoc-test-entry-text entry) "\n"))
                   nil nil t))
-           (entry (appkit-ewoc-test-entry-create :key 'row :text "row"))
+           (entry (appkit-ewoc-test-entry-create
+                   :key 'row
+                   :text "row"))
            (nodes (appkit-ewoc-reconcile
                    ewoc (list entry) #'appkit-ewoc-test-entry-key)))
       (should (= 1 prints))
@@ -82,8 +86,12 @@
                   (lambda (entry)
                     (insert (appkit-ewoc-test-entry-text entry) "\n"))
                   nil nil t))
-           (a (appkit-ewoc-test-entry-create :key 'a :text "A"))
-           (b (appkit-ewoc-test-entry-create :key 'b :text "B"))
+           (a (appkit-ewoc-test-entry-create
+               :key 'a
+               :text "A"))
+           (b (appkit-ewoc-test-entry-create
+               :key 'b
+               :text "B"))
            (nodes (appkit-ewoc-reconcile
                    ewoc (list a b) #'appkit-ewoc-test-entry-key))
            (b-node (gethash 'b nodes)))
@@ -97,7 +105,9 @@
   (with-temp-buffer
     (let ((ewoc (ewoc-create #'ignore nil nil t))
           (entry (lambda (text)
-                   (appkit-ewoc-test-entry-create :key 'same :text text))))
+                   (appkit-ewoc-test-entry-create
+                    :key 'same
+                    :text text))))
       (should-error
        (appkit-ewoc-reconcile
         ewoc (list (funcall entry "one") (funcall entry "two"))

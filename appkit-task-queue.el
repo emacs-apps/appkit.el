@@ -541,8 +541,11 @@ become inert.  Return non-nil only when this call closed the queue."
   (unless (gethash key (appkit-task-queue--tasks queue))
     (let* ((sequence (appkit-task-queue--next-sequence queue))
            (task (appkit-task-queue--task-create
-                  :key key :start start :finish finish
-                  :sequence sequence :state 'waiting)))
+                  :key key
+                  :start start
+                  :finish finish
+                  :sequence sequence
+                  :state 'waiting)))
       (setf (appkit-task-queue--next-sequence queue) (1+ sequence))
       (puthash key task (appkit-task-queue--tasks queue))
       (appkit-task-queue--enqueue queue task)
@@ -561,7 +564,9 @@ become inert.  Return non-nil only when this call closed the queue."
                (:constructor appkit-task-queue--result-create)
                (:copier nil))
   "A queue-owned completion receipt and its mapped business message."
-  key token message)
+  key
+  token
+  message)
 
 (defun appkit-task-queue-result-current-p (queue result)
   "Return non-nil if RESULT still owns an active slot in QUEUE."
@@ -579,8 +584,11 @@ become inert.  Return non-nil only when this call closed the queue."
     (error "Callback queues cannot be reduced as Effect state"))
   (let* ((next (if queue (copy-sequence queue)
                  (appkit-task-queue--make
-                  :effect-p t :alive-p t :next-sequence 0
-                  :active-count 0 :queued-count 0)))
+                  :effect-p t
+                  :alive-p t
+                  :next-sequence 0
+                  :active-count 0
+                  :queued-count 0)))
          (tasks (make-hash-table :test #'equal))
          (limit (or limit (appkit-task-queue--limit next) 1)))
     (unless (and (integerp limit) (> limit 0))
@@ -607,11 +615,15 @@ become inert.  Return non-nil only when this call closed the queue."
     (setf (appkit-effect-spec-success effect)
           (lambda (input value)
             (appkit-task-queue--result-create
-             :key key :token token :message (funcall success input value)))
+             :key key
+             :token token
+             :message (funcall success input value)))
           (appkit-effect-spec-failure effect)
           (lambda (input reason)
             (appkit-task-queue--result-create
-             :key key :token token :message (funcall failure input reason))))
+             :key key
+             :token token
+             :message (funcall failure input reason))))
     (appkit-command-start-effect effect)))
 
 (cl-defun appkit-task-queue-effects
