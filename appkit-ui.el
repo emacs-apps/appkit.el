@@ -523,11 +523,15 @@ PREFIX is a string or prefix state supplying outer indentation.  BORDER-FACE
 styles the display-only border.  PROPERTIES apply to the completed card;
 ACTION is a fallback that preserves inner controls and excludes a terminating
 newline.  Return the inserted (START . END), or nil for an empty card."
-  (let* ((appkit-ui-card-indent-prefix-state
-          (cond
-           ((appkit-ui-prefix-state-p prefix) prefix)
-           ((stringp prefix) (appkit-ui-make-prefix-state prefix prefix))))
-         (card-prefix (appkit-ui-card-prefix-state :face border-face))
+  (let* ((card-prefix
+          (let ((appkit-ui-card-indent-prefix-state
+                 (cond
+                  ((appkit-ui-prefix-state-p prefix) prefix)
+                  ((stringp prefix) (appkit-ui-make-prefix-state prefix prefix)))))
+            (appkit-ui-card-prefix-state :face border-face)))
+         ;; Outer card indentation belongs to CARD-PREFIX, not nested cards.
+         (appkit-ui-card-indent-prefix "")
+         (appkit-ui-card-indent-prefix-state nil)
          (start (point)))
     (funcall inserter card-prefix)
     (when (< start (point))

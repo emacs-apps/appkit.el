@@ -690,6 +690,31 @@ Move by DY unless nil.  CANCELED marks a window-system-canceled release."
     (should-error
      (appkit-ui-render-one-line-preview preview 20))))
 
+(ert-deftest appkit-ui-nested-card-ignores-outer-indent-prefix ()
+  (with-temp-buffer
+    (cl-letf (((symbol-function 'appkit-ui-vbar-string)
+               (lambda (face) (propertize "|" 'face face))))
+      (let* ((prefix (appkit-ui-make-prefix-state "AVATAR " "SPACE  "))
+             (appkit-ui-card-indent-prefix-state prefix)
+             (appkit-ui-card-indent-prefix "AVATAR "))
+        (appkit-ui-insert-card
+         (lambda (outer-prefix)
+           (appkit-ui-insert-prefixed-lines outer-prefix "outer")
+           (let ((nested-start (point)))
+             (appkit-ui-insert-card
+              (lambda (inner-prefix)
+                (appkit-ui-insert-prefixed-lines inner-prefix "inner1\ninner2"))
+              :border-face 'shadow)
+             (appkit-ui-apply-line-prefix nested-start (point) outer-prefix)))
+         :prefix prefix
+         :border-face 'shadow)
+        (goto-char (point-min))
+        (should (equal (get-text-property (point) 'line-prefix) "AVATAR|"))
+        (forward-line 1)
+        (should (equal (get-text-property (point) 'line-prefix) "SPACE ||"))
+        (forward-line 1)
+        (should (equal (get-text-property (point) 'line-prefix) "SPACE ||"))))))
+
 (provide 'appkit-ui-test)
 
 ;;; appkit-ui-test.el ends here
