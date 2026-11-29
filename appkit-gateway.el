@@ -16,7 +16,7 @@
   websocket-url
   auth-token-file
   (client-name "emacs")
-  (protocol-version 1)
+  protocol-version
   event-hook
   protocol-error-hook
   state-hook
@@ -626,7 +626,7 @@ ALLOW-BEFORE-READY is private transport machinery for `gateway.hello'."
   (message "Gateway: handshake failed: %s" reason))
 
 (defun appkit-gateway--hello-accepted (client version result)
-  "Validate RESULT for the exact VERSION requested by CLIENT."
+  "Accept CLIENT's hello RESULT.  VERSION is set for a versioned service."
   (condition-case nil
       (let ((capabilities (appkit-gateway-wire-array
                            (and (appkit-gateway-wire-object-p result)
@@ -634,7 +634,8 @@ ALLOW-BEFORE-READY is private transport machinery for `gateway.hello'."
                            "Gateway capabilities")))
         (if (and (equal (alist-get 'protocol_version result) version)
                  (appkit-gateway--exact-object-keys-p
-                  result '(protocol_version gateway_instance_id capabilities))
+                  result (if version '(protocol_version gateway_instance_id capabilities)
+                           '(gateway_instance_id capabilities)))
                  (stringp (alist-get 'gateway_instance_id result))
                  (cl-every (lambda (capability)
                              (and (stringp capability) (not (string-empty-p capability))))
@@ -648,29 +649,19 @@ ALLOW-BEFORE-READY is private transport machinery for `gateway.hello'."
           (appkit-gateway--protocol-violation client "Malformed gateway.hello result")))
     (error (appkit-gateway--protocol-violation client "Malformed gateway.hello result"))))
 
-(defun appkit-gateway--send-hello (client token &optional versions)
-  "Authenticate CLIENT using TOKEN and its preferred protocol version.
-The configured version may be an integer or a list in preference order.
-Only a version mismatch permits trying the next member of VERSIONS."
-  (let* ((versions (or versions (ensure-list (appkit-gateway--protocol-version client))))
-         (version (car versions)))
+(defun appkit-gateway--send-hello (client token)
+  "Authenticate CLIENT using TOKEN."
+  (let ((version (appkit-gateway--protocol-version client)))
     (unwind-protect
         (unless (appkit-gateway-send
                  client "gateway.hello"
-                 `((protocol_version . ,version)
+                 `(,@(when version `((protocol_version . ,version)))
                    (client_name . ,(appkit-gateway--client-name client))
                    (auth_token . ,token))
                  (apply-partially #'appkit-gateway--hello-accepted client version)
-                 (lambda (body reason)
-                   (if (and (cdr versions) (equal (alist-get 'code body) "protocol_version_mismatch"))
-                       (condition-case err
-                           (appkit-gateway--send-hello
-                            client (appkit-gateway--read-auth-token client) (cdr versions))
-                         (error (appkit-gateway--hello-failed client nil (error-message-string err))))
-                     (appkit-gateway--hello-failed client body reason)))
+                 (apply-partially #'appkit-gateway--hello-failed client)
                  t)
           (error "Could not send gateway.hello"))
-      ;; Each attempt owns a fresh file-backed token.
       (clear-string token))))
 
 (defun appkit-gateway--connect (client)
