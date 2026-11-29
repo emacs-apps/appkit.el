@@ -15,7 +15,7 @@
 (cl-defstruct (appkit-gateway (:constructor appkit-gateway-create) (:conc-name appkit-gateway--))
   websocket-url
   auth-token-file
-  (client-name "emacs")
+  client-name
   protocol-version
   event-hook
   protocol-error-hook
@@ -656,7 +656,8 @@ ALLOW-BEFORE-READY is private transport machinery for `gateway.hello'."
         (unless (appkit-gateway-send
                  client "gateway.hello"
                  `(,@(when version `((protocol_version . ,version)))
-                   (client_name . ,(appkit-gateway--client-name client))
+                   ,@(when-let* ((name (appkit-gateway--client-name client)))
+                       `((client_name . ,name)))
                    (auth_token . ,token))
                  (apply-partially #'appkit-gateway--hello-accepted client version)
                  (apply-partially #'appkit-gateway--hello-failed client)
