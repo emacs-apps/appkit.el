@@ -816,17 +816,18 @@ pixel buffers.  Other image descriptors are copied as before."
     (let ((properties (copy-sequence (cdr-safe image))))
       (cons 'image (plist-put properties :height height)))))
 
-(defun appkit-media--line-slice-geometry (image)
+(defun appkit-media--line-slice-geometry (image &optional slices)
   "Return (RENDER-IMAGE SLICE-COUNT SLICE-HEIGHT) for displaying IMAGE.
 
 RENDER-IMAGE is a copy sized to SLICE-COUNT current text lines.
-IMAGE is not mutated."
-  (let* ((slice-count (appkit-media-image-slice-count image))
-         (slice-height (appkit-media--char-pixel-height)))
-    (list (appkit-media--image-with-height
-           image (* slice-count slice-height))
-          slice-count
-          slice-height)))
+SLICES, when provided, sets the line count for this occurrence."
+  (let* ((slice-count (or slices (appkit-media-image-slice-count image)))
+         (slice-height (appkit-media--char-pixel-height))
+         (render-image (appkit-media--image-with-height
+                        image (* slice-count slice-height))))
+    (when slices
+      (setf (plist-get (cdr render-image) :appkit-media-nslices) slices))
+    (list render-image slice-count slice-height)))
 
 (defun appkit-media-image-slice-rows (image)
   "Return IMAGE as one current-line display string per slice.
@@ -862,7 +863,7 @@ again so the rows follow the new line height."
                row))))
 
 (defun appkit-media-insert-image-slices
-    (image &optional action prefix-string fallback help-echo)
+    (image &optional action prefix-string fallback help-echo slices)
   "Insert IMAGE as vertical line slices with optional ACTION.
 
 IMAGE should come from `appkit-media-preview-image-from-file'.  This
@@ -871,11 +872,12 @@ times the current line, and inserts one slice per line.  After
 `text-scale-mode', rebuild the buffer and call this again.
 
 Insert PREFIX-STRING before every slice after the first.  FALLBACK is
-the image's protocol alt text.  HELP-ECHO describes ACTION."
+the image's protocol alt text.  HELP-ECHO describes ACTION.
+SLICES overrides the image's line count for this insertion."
   (let ((start (point)))
     (pcase-let*
         ((`(,render-image ,slice-count ,slice-height)
-          (appkit-media--line-slice-geometry image))
+          (appkit-media--line-slice-geometry image slices))
          (prepared (appkit-media--prepared-image-p render-image))
          (label (or fallback "[image]"))
          (occurrence
@@ -1045,6 +1047,43 @@ client that rebuilds the `:height Nch' descriptor."
     (max 1
          (min max-rows
               (round (* image-rows scale))))))
+
+(defun appkit-media--preview-placeholder-image (source-size)
+  "Return a neutral loading image with SOURCE-SIZE's aspect ratio."
+  (when (and (fboundp 'svg-create) (image-type-available-p 'svg)
+             (appkit-media-image-capable-frame))
+    (let* ((width (car source-size))
+           (height (cdr source-size))
+           (svg (svg-create width height))
+           (color (or (face-foreground 'shadow nil t) "gray50")))
+      (svg-rectangle svg 0 0 width height :fill color :fill-opacity 0.12)
+      (svg-image svg :scale 1.0 :ascent 'center))))
+
+(cl-defun appkit-media-insert-image-preview
+    (image &key source-size max-width max-height action prefix-string
+           (fallback "[image]") help-echo)
+  "Insert IMAGE or reserve its space while the preview loads.
+
+SOURCE-SIZE is the intrinsic (WIDTH . HEIGHT) in positive pixels.
+MAX-WIDTH and MAX-HEIGHT set the default-scale pixel budget.  When
+SOURCE-SIZE is known, the current render target determines the same
+slice layout for the placeholder and the final image.
+
+Pass nil for IMAGE while loading.  Insert FALLBACK as text if the
+placeholder cannot be drawn.  ACTION, PREFIX-STRING, FALLBACK and
+HELP-ECHO are as in `appkit-media-insert-image-slices'."
+  (let* ((slices
+          (and source-size
+               (appkit-media-preview-height-chars
+                source-size (or max-width appkit-media-preview-max-width)
+                (or max-height appkit-media-preview-max-height))))
+         (preview
+          (or image
+              (and slices (appkit-media--preview-placeholder-image source-size)))))
+    (if preview
+        (appkit-media-insert-image-slices
+         preview action prefix-string fallback help-echo slices)
+      (insert fallback))))
 
 (defun appkit-media-lottie-poster (file max-height &optional max-width)
   "Return a drawn static Canvas poster for local Lottie FILE.
