@@ -1064,11 +1064,13 @@ Renderer errors propagate; displays without Canvas return nil."
       poster)))
 
 (defun appkit-media-preview-image-from-file
-    (file &optional max-width max-height)
+    (file &optional max-width max-height source-size)
   "Create a cacheable inline preview from FILE.
 
 MAX-WIDTH and MAX-HEIGHT are a default-scale pixel budget and default
 to `appkit-media-preview-max-width' and `appkit-media-preview-max-height'.
+Optional SOURCE-SIZE is the intrinsic (WIDTH . HEIGHT) in positive pixels.
+When supplied, use it to compute the preview geometry directly.
 The returned image uses `:height (N . ch)' and `:appkit-media-nslices
 N'.  N uses unscaled face metrics so `text-scale-mode' does not change
 the cached descriptor.  Do not mutate the returned image.  The original local
@@ -1084,7 +1086,7 @@ Display is a separate step: call `appkit-media-insert-image-slices' or
           (max 1 (if (numberp max-height)
                      max-height
                    appkit-media-preview-max-height)))
-         (file-size (appkit-media--image-file-size-pixels file))
+         (file-size (or source-size (appkit-media--image-file-size-pixels file)))
          (target-height-characters
           (if (consp file-size)
               (appkit-media-preview-height-chars
