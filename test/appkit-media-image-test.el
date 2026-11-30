@@ -536,27 +536,27 @@
     (should (equal inserted '(30 30 30)))))
 
 (ert-deftest appkit-media-insert-image-preview-reserves-the-ready-layout ()
-  (let ((ready '(image :type png :appkit-media-nslices 1))
-        (size '(1280 . 1024))
-        inserted)
-    (cl-letf (((symbol-function 'appkit-media-preview-height-chars)
-               (lambda (source-size max-width max-height)
-                 (should (equal (list source-size max-width max-height)
-                                '((1280 . 1024) 320 160)))
-                 3))
+  (let (inserted)
+    (cl-letf (((symbol-function 'appkit-media--base-char-pixel-height)
+               (lambda () 20))
               ((symbol-function 'appkit-media--preview-placeholder-image)
-               (lambda (_size) '(image :type svg)))
+               (lambda (size)
+                 (should (equal size '(60 . 60)))
+                 (appkit-media-set-preview-size (list 'image :type 'svg) size)))
               ((symbol-function 'appkit-media--char-pixel-height)
                (lambda () 10))
               ((symbol-function 'insert-image)
                (lambda (image _alt _area slice)
                  (push (list (plist-get (cdr image) :height) slice) inserted)
                  (insert "x"))))
-      (dolist (image (list nil ready))
+      (dolist (image (list nil (appkit-media-set-preview-size
+                                (list 'image :type 'png) '(60 . 60))))
         (with-temp-buffer
           (setq inserted nil)
+          ;; A ready image keeps its own geometry if the protocol size differs.
           (appkit-media-insert-image-preview
-           image :source-size size :max-width 320 :max-height 160)
+           image :source-size (if image '(1000 . 1) '(100 . 100))
+           :max-width 80 :max-height 65)
           (should (equal (nreverse inserted)
                          '((30 (0 0 1.0 10)) (30 (0 10 1.0 10)) (30 (0 20 1.0 10)))))
           (should (equal (buffer-string) "x\nx\nx"))))
@@ -566,19 +566,45 @@
         (should (equal (buffer-string) "Loading"))
         (should (eq (appkit-ui-action-at (point-min)) #'ignore))
         (should (equal (get-text-property (point-min) 'help-echo)
-                       "Open attachment"))))
-    (should (= (appkit-media-image-slice-count ready) 1))))
+                       "Open attachment"))))))
+
+(ert-deftest appkit-media-preview-line-keeps-fallback-actions-and-prefix ()
+  (with-temp-buffer
+    (let ((prefix (appkit-ui-make-prefix-state "> " "| ")))
+      (appkit-media-insert-preview-line nil :loading t :prefix prefix :action #'ignore)
+      (cl-letf (((symbol-function 'appkit-media-insert-image-slices)
+                 (lambda (&rest _) (insert "partial") (error "Decode failed"))))
+        (appkit-media-insert-preview-line '(image :type png)
+                                         :prefix prefix :action #'ignore
+                                         :unavailable-label "[failed]"
+                                         :unavailable-face 'error))
+      (should (equal (buffer-string) "[loading preview]\n[failed]\n"))
+      (goto-char (point-min))
+      (should (eq (appkit-ui-action-at) #'ignore))
+      (should (equal (get-text-property (point) 'line-prefix) "> "))
+      (should (eq 'shadow (get-text-property (point) 'face)))
+      (forward-line)
+      (should (eq (appkit-ui-action-at) #'ignore))
+      (should (equal (get-text-property (point) 'line-prefix) "| "))
+      (should (eq 'error (get-text-property (point) 'face))))))
 
 (ert-deftest appkit-media-preview-height-preserves-aspect-and-bounds ()
-  (cl-letf (((symbol-function 'appkit-media--char-pixel-width)
-             (lambda () 10))
-            ((symbol-function 'appkit-media--base-char-pixel-height)
+  (cl-letf (((symbol-function 'appkit-media--base-char-pixel-height)
              (lambda () 20)))
     ;; 1000x500 becomes 400x200, or ten 20-pixel text rows.
     (should (= 10
                (appkit-media-preview-height-chars
                 '(1000 . 500) 400 300)))
-    ;; Small images are never enlarged.
+    ;; Both budgets must fit whole lines when there is room for several.
+    (should (equal '(360 . 180)
+                   (appkit-media-preview-fit-size '(1000 . 500) 399 300)))
+    (should (equal '(360 . 180)
+                   (appkit-media-preview-fit-size '(1000 . 500) 400 199)))
+    (should (equal '(7 . 20)
+                   (appkit-media-preview-fit-size '(1000 . 500) 7 300)))
+    (should (equal '(14 . 7)
+                   (appkit-media-preview-fit-size '(1000 . 500) 400 7)))
+    ;; Intrinsic height limits the size even when the budgets are larger.
     (should (= 5
                (appkit-media-preview-height-chars
                 '(100 . 100) 400 300)))))
@@ -615,9 +641,7 @@
                (lambda (_image) t)))
       (let ((image (appkit-media-preview-image-from-file "/tmp/example.png")))
         (should (eq (car image) 'image))
-        (should (= 10
-                   (plist-get created-properties
-                              :appkit-media-nslices)))
+        (should (= 10 (plist-get (cdr image) :appkit-media-nslices)))
         (should (equal '(10 . ch)
                        (plist-get created-properties :height)))
         (should-not (plist-member created-properties :disco-nslices))

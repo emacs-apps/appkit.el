@@ -186,7 +186,8 @@ and its TARGET-FILE, or two nil values when extraction fails."
          (slices (or (plist-get properties :appkit-media-nslices)
                      (appkit-media-image-slice-count image)))
          result)
-    (dolist (property '(:height :width :scale :ascent :mask
+    (dolist (property '(:height :width :max-width :scale :ascent :mask
+                        :appkit-media-preview-size
                         :appkit-media-playback))
       (when-let* ((value (plist-get properties property)))
         (setq result (plist-put result property value))))

@@ -28,6 +28,7 @@
 (require 'appkit-geometry)
 (require 'appkit-media-card)
 (require 'appkit-media-playback)
+(require 'appkit-ui)
 (require 'video-source)
 
 (declare-function video-canvas-copy "video-runtime" (image))
@@ -823,8 +824,15 @@ RENDER-IMAGE is a copy sized to SLICE-COUNT current text lines.
 SLICES, when provided, sets the line count for this occurrence."
   (let* ((slice-count (or slices (appkit-media-image-slice-count image)))
          (slice-height (appkit-media--char-pixel-height))
+         (preview-size (plist-get (cdr image) :appkit-media-preview-size))
+         (display-size (and preview-size
+                            (appkit-media-preview-display-size
+                             preview-size slice-height)))
          (render-image (appkit-media--image-with-height
-                        image (* slice-count slice-height))))
+                        image (or (cdr display-size)
+                                  (* slice-count slice-height)))))
+    (when display-size
+      (setf (plist-get (cdr render-image) :max-width) (car display-size)))
     (when slices
       (setf (plist-get (cdr render-image) :appkit-media-nslices) slices))
     (list render-image slice-count slice-height)))
@@ -963,12 +971,6 @@ return the source image height instead of a character height."
        (ceiling (/ (float (max 1 pixels))
                    (float (appkit-media--char-pixel-width))))))
 
-(defun appkit-media--pixels->chars-height (pixels)
-  "Convert PIXELS to text lines using current frame metrics."
-  (max 1
-       (ceiling (/ (float (max 1 pixels))
-                   (float (appkit-media--char-pixel-height))))))
-
 (defun appkit-media-ch-height-spec (characters)
   "Return the `(HEIGHT . ch)' spec for CHARACTERS text lines."
   (cons (max 1 characters) 'ch))
@@ -1018,75 +1020,121 @@ fallback, including its orientation and format-specific sizing rules."
 (defun appkit-media--image-file-size-pixels (file)
   "Return FILE image size in pixels as (WIDTH . HEIGHT), or nil."
   (if (eq (video-source-format file) 'lottie)
-      (let ((metadata (video-source-lottie-metadata file)))
-        (cons (plist-get metadata :width) (plist-get metadata :height)))
+      (let* ((metadata (video-source-lottie-metadata file))
+             (width (plist-get metadata :width))
+             (height (plist-get metadata :height)))
+        (when (and (numberp width) (> width 0)
+                   (numberp height) (> height 0))
+          (cons width height)))
     (or (appkit-media--image-header-size file)
         (ignore-errors
           (image-size (create-image file nil nil :ascent 'center) t)))))
 
-(defun appkit-media-preview-height-chars
-    (image-size max-width max-height)
-  "Return preview row count for IMAGE-SIZE within MAX-WIDTH and MAX-HEIGHT.
+(defun appkit-media-preview-fit-size (image-size max-width max-height)
+  "Fit intrinsic IMAGE-SIZE within MAX-WIDTH and MAX-HEIGHT pixels.
+Return a (WIDTH . HEIGHT) preview box at default text scale.  Reserve whole
+rows while the aspect ratio fits.  A single row can hold a width-limited
+panorama or a preview whose height budget is shorter than the line."
+  (let* ((max-width (max 1 (floor max-width)))
+         (max-height (max 1 (floor max-height)))
+         (line-height (appkit-media--base-char-pixel-height))
+         (width (max 1 (car image-size)))
+         (height (max 1 (cdr image-size)))
+         (rows (max 1 (min (round height line-height)
+                           (floor max-height line-height)
+                           (floor (* max-width height) (* width line-height)))))
+         (fitted-height (min max-height (* rows line-height))))
+    (cons (max 1 (min max-width (ceiling (* fitted-height width) height)))
+          fitted-height)))
 
-MAX-WIDTH and MAX-HEIGHT are a default-scale pixel budget.  Row count
-uses unscaled face metrics so `text-scale-mode' does not shrink N on a
-client that rebuilds the `:height Nch' descriptor."
-  (let* ((character-width (float (appkit-media--char-pixel-width)))
-         (character-height (float (appkit-media--base-char-pixel-height)))
-         (max-columns
-          (max 1 (ceiling (/ (float (max 1 max-width)) character-width))))
-         (max-rows
-          (max 1 (ceiling (/ (float (max 1 max-height)) character-height))))
-         (image-width (max 1.0 (float (car image-size))))
-         (image-height (max 1.0 (float (cdr image-size))))
-         (image-columns (/ image-width character-width))
-         (image-rows (/ image-height character-height))
-         (scale (min 1.0
-                     (/ (float max-columns) (max 1.0 image-columns))
-                     (/ (float max-rows) (max 1.0 image-rows)))))
-    (max 1
-         (min max-rows
-              (round (* image-rows scale))))))
+(defun appkit-media--preview-size-rows (size)
+  "Return the number of default-scale rows occupied by fitted SIZE."
+  (max 1 (floor (cdr size) (appkit-media--base-char-pixel-height))))
 
-(defun appkit-media--preview-placeholder-image (source-size)
-  "Return a neutral loading image with SOURCE-SIZE's aspect ratio."
+(defun appkit-media-preview-height-chars (image-size max-width max-height)
+  "Return preview row count for IMAGE-SIZE within the default pixel budget."
+  (appkit-media--preview-size-rows
+   (appkit-media-preview-fit-size image-size max-width max-height)))
+
+(defun appkit-media-preview-display-size (size &optional line-height)
+  "Scale fitted default-scale preview SIZE to LINE-HEIGHT.
+Use the current line height when LINE-HEIGHT is nil."
+  (let ((base-height (appkit-media--base-char-pixel-height))
+        (line-height (or line-height (appkit-media--char-pixel-height))))
+    (cons (max 1 (round (* (car size) line-height) base-height))
+          (max 1 (round (* (cdr size) line-height) base-height)))))
+
+(defun appkit-media-set-preview-size (image size)
+  "Record fitted default-scale SIZE and row count on a new IMAGE descriptor."
+  (setf (plist-get (cdr image) :appkit-media-preview-size) size
+        (plist-get (cdr image) :appkit-media-nslices)
+        (appkit-media--preview-size-rows size))
+  image)
+
+(defun appkit-media--preview-placeholder-image (size)
+  "Return a neutral loading image for the fitted preview SIZE."
   (when (and (fboundp 'svg-create) (image-type-available-p 'svg)
              (appkit-media-image-capable-frame))
-    (let* ((width (car source-size))
-           (height (cdr source-size))
+    (let* ((width (car size))
+           (height (cdr size))
            (svg (svg-create width height))
            (color (or (face-foreground 'shadow nil t) "gray50")))
       (svg-rectangle svg 0 0 width height :fill color :fill-opacity 0.12)
-      (svg-image svg :scale 1.0 :ascent 'center))))
+      (appkit-media-set-preview-size
+       (svg-image svg :scale 1.0 :ascent 'center) size))))
 
 (cl-defun appkit-media-insert-image-preview
     (image &key source-size max-width max-height action prefix-string
            (fallback "[image]") help-echo)
   "Insert IMAGE or reserve its space while the preview loads.
 
-SOURCE-SIZE is the intrinsic (WIDTH . HEIGHT) in positive pixels.
-MAX-WIDTH and MAX-HEIGHT set the default-scale pixel budget.  When
-SOURCE-SIZE is known, the current render target determines the same
-slice layout for the placeholder and the final image.
-
-Pass nil for IMAGE while loading.  If the placeholder cannot be drawn,
-insert FALLBACK as text with the same ACTION and HELP-ECHO.
+Pass nil for IMAGE while loading and supply the intrinsic SOURCE-SIZE
+as (WIDTH . HEIGHT) in positive pixels when known.  MAX-WIDTH and
+MAX-HEIGHT bound that placeholder at default scale.  A ready IMAGE
+carries its own layout.  The preview and FALLBACK share ACTION and HELP-ECHO.
 PREFIX-STRING and FALLBACK are as in `appkit-media-insert-image-slices'."
-  (let* ((slices
-          (and source-size
-               (appkit-media-preview-height-chars
-                source-size (or max-width appkit-media-preview-max-width)
-                (or max-height appkit-media-preview-max-height))))
-         (preview
+  (let ((preview
           (or image
-              (and slices (appkit-media--preview-placeholder-image source-size)))))
+              (when source-size
+                (appkit-media--preview-placeholder-image
+                 (appkit-media-preview-fit-size
+                  source-size (or max-width appkit-media-preview-max-width)
+                  (or max-height appkit-media-preview-max-height)))))))
     (if preview
         (appkit-media-insert-image-slices
-         preview action prefix-string fallback help-echo slices)
+         preview action prefix-string fallback help-echo)
       (let ((start (point)))
         (insert fallback)
         (appkit-media-add-action-properties
          start (point) action (or help-echo "Open media"))))))
+
+(cl-defun appkit-media-insert-preview-line
+    (image &key loading source-size max-width max-height prefix action help-echo
+           (fallback "[image]") (loading-label "[loading preview]")
+           (unavailable-label "[preview unavailable]") (unavailable-face 'shadow))
+  "Insert an attachment preview with the card's PREFIX and a trailing newline.
+IMAGE supplies the ready preview and FALLBACK supplies its alt text.
+When IMAGE is nil and LOADING is non-nil, reserve the declared SOURCE-SIZE
+within MAX-WIDTH and MAX-HEIGHT and use LOADING-LABEL as its fallback.
+Use UNAVAILABLE-LABEL and UNAVAILABLE-FACE for a missing or failed preview.
+ACTION and HELP-ECHO apply to either the visual or its text."
+  (let ((start (point)))
+    (when (or image loading)
+      (condition-case nil
+          (appkit-media-insert-image-preview
+           image :source-size source-size :max-width max-width :max-height max-height
+           :action action :help-echo help-echo
+           :fallback (if image fallback loading-label))
+        (error
+         (delete-region start (point))
+         (setq image nil loading nil))))
+    (unless (or image loading)
+      (insert unavailable-label)
+      (appkit-media-add-action-properties start (point) action (or help-echo "Open media")))
+    (insert "\n")
+    (appkit-ui-apply-line-prefix start (point) prefix)
+    (unless image
+      (appkit-ui-append-face start (point) (if loading 'shadow unavailable-face)))))
 
 (defun appkit-media-lottie-poster (file max-height &optional max-width)
   "Return a drawn static Canvas poster for local Lottie FILE.
@@ -1112,11 +1160,9 @@ Renderer errors propagate; displays without Canvas return nil."
 MAX-WIDTH and MAX-HEIGHT are a default-scale pixel budget and default
 to `appkit-media-preview-max-width' and `appkit-media-preview-max-height'.
 Optional SOURCE-SIZE is the intrinsic (WIDTH . HEIGHT) in positive pixels.
-When supplied, use it to compute the preview geometry directly.
-The returned image uses `:height (N . ch)' and `:appkit-media-nslices
-N'.  N uses unscaled face metrics so `text-scale-mode' does not change
-the cached descriptor.  Do not mutate the returned image.  The original local
-resource and its animation capability are retained with passive interaction.
+Use it when FILE's dimensions cannot be read.  The returned image records
+its default-scale size and slice count.  Treat the descriptor as immutable.
+The local resource retains its animation capability with passive interaction.
 
 Display is a separate step: call `appkit-media-insert-image-slices' or
 `appkit-media-image-slice-rows' so a copy is sized to N current lines."
@@ -1128,21 +1174,17 @@ Display is a separate step: call `appkit-media-insert-image-slices' or
           (max 1 (if (numberp max-height)
                      max-height
                    appkit-media-preview-max-height)))
-         (file-size (or source-size (appkit-media--image-file-size-pixels file)))
-         (target-height-characters
-          (if (consp file-size)
-              (appkit-media-preview-height-chars
-               file-size safe-max-width safe-max-height)
-            (appkit-media--pixels->chars-height safe-max-height)))
-         (height-spec
-          (appkit-media-ch-height-spec target-height-characters))
+         (file-size (or (appkit-media--image-file-size-pixels file) source-size))
+         (size (appkit-media-preview-fit-size
+                (or file-size (cons safe-max-width safe-max-height))
+                safe-max-width safe-max-height))
+         (height-spec (if (< (cdr size) (appkit-media--base-char-pixel-height))
+                          (cdr size)
+                        (appkit-media-ch-height-spec
+                         (appkit-media--preview-size-rows size))))
          (image
           (if (eq (video-source-format file) 'lottie)
-              (when-let* ((poster (appkit-media-lottie-poster
-                                   file safe-max-height safe-max-width)))
-                (plist-put (cdr poster) :appkit-media-nslices
-                           target-height-characters)
-                poster)
+              (appkit-media-lottie-poster file (cdr size) (car size))
             (cl-loop
              for type in (if (image-type-available-p 'imagemagick)
                              '(nil imagemagick)
@@ -1151,13 +1193,14 @@ Display is a separate step: call `appkit-media-insert-image-slices' or
              (ignore-errors
                (create-image file type nil
                              :height height-spec
-                             :appkit-media-nslices target-height-characters
+                             :max-width (car size)
                              :scale 1.0
                              :ascent 'center))
              when (appkit-media-image-object-valid-p candidate)
              return candidate))))
     (appkit-media-image-with-resource
-     image `((file . ,file))
+     (and image (appkit-media-set-preview-size image size))
+     `((file . ,file))
      :interaction nil)))
 
 (defun appkit-media-one-line-preview-image-from-file (file &optional max-width fit)
