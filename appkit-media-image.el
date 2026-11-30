@@ -1069,9 +1069,9 @@ MAX-WIDTH and MAX-HEIGHT set the default-scale pixel budget.  When
 SOURCE-SIZE is known, the current render target determines the same
 slice layout for the placeholder and the final image.
 
-Pass nil for IMAGE while loading.  Insert FALLBACK as text if the
-placeholder cannot be drawn.  ACTION, PREFIX-STRING, FALLBACK and
-HELP-ECHO are as in `appkit-media-insert-image-slices'."
+Pass nil for IMAGE while loading.  If the placeholder cannot be drawn,
+insert FALLBACK as text with the same ACTION and HELP-ECHO.
+PREFIX-STRING and FALLBACK are as in `appkit-media-insert-image-slices'."
   (let* ((slices
           (and source-size
                (appkit-media-preview-height-chars
@@ -1083,7 +1083,10 @@ HELP-ECHO are as in `appkit-media-insert-image-slices'."
     (if preview
         (appkit-media-insert-image-slices
          preview action prefix-string fallback help-echo slices)
-      (insert fallback))))
+      (let ((start (point)))
+        (insert fallback)
+        (appkit-media-add-action-properties
+         start (point) action (or help-echo "Open media"))))))
 
 (defun appkit-media-lottie-poster (file max-height &optional max-width)
   "Return a drawn static Canvas poster for local Lottie FILE.

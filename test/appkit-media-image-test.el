@@ -561,8 +561,12 @@
                          '((30 (0 0 1.0 10)) (30 (0 10 1.0 10)) (30 (0 20 1.0 10)))))
           (should (equal (buffer-string) "x\nx\nx"))))
       (with-temp-buffer
-        (appkit-media-insert-image-preview nil :fallback "Loading")
-        (should (equal (buffer-string) "Loading"))))
+        (appkit-media-insert-image-preview
+         nil :fallback "Loading" :action #'ignore :help-echo "Open attachment")
+        (should (equal (buffer-string) "Loading"))
+        (should (eq (appkit-ui-action-at (point-min)) #'ignore))
+        (should (equal (get-text-property (point-min) 'help-echo)
+                       "Open attachment"))))
     (should (= (appkit-media-image-slice-count ready) 1))))
 
 (ert-deftest appkit-media-preview-height-preserves-aspect-and-bounds ()
