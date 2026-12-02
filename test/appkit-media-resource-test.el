@@ -1379,6 +1379,47 @@
           (should-not (file-exists-p (concat base ".img"))))
       (delete-directory directory t))))
 
+(ert-deftest appkit-media-image-cache-and-previews-share-decoder-selection ()
+  (let ((file (make-temp-file "appkit-image-decoder-"))
+        (enabled '(AVIF)))
+    (unwind-protect
+        (cl-letf (((symbol-function 'image-type-available-p)
+                   (lambda (type) (memq type '(png imagemagick))))
+                  ((symbol-function 'imagemagick-filter-types) (lambda () enabled))
+                  ((symbol-function 'create-image)
+                   (lambda (source type _ &rest props)
+                     (append (list 'image :type type :file source) props))))
+          (with-temp-file file (insert "\0\0\0\034ftypavif\0\0\0\0avif"))
+          (should (eq 'png (appkit-media-image-decoder 'png)))
+          (should (appkit-media-image-file-supported-p file))
+          (dolist (preview (list #'appkit-media-preview-image-from-file
+                                 #'appkit-media-one-line-preview-image-from-file))
+            (should (eq 'imagemagick (plist-get (cdr (funcall preview file)) :type))))
+          (setq enabled nil)
+          (should-not (appkit-media-image-file-supported-p file))
+          (should-not (appkit-media-preview-image-from-file file))
+          (should-not (appkit-media-one-line-preview-image-from-file file)))
+      (delete-file file))))
+
+(ert-deftest appkit-media-image-cache-normalizes-large-files-in-bounded-reads ()
+  (let* ((file (make-temp-file "appkit-normalize-"))
+         (bytes (concat "GIF89a" (make-string (* 600 1024) ?a)))
+         (read (symbol-function 'insert-file-contents-literally))
+         (coding-system-for-write 'binary))
+    (unwind-protect
+        (progn
+          (write-region (concat "\r\n" bytes) nil file nil 'silent)
+          (cl-letf (((symbol-function 'insert-file-contents-literally)
+                     (lambda (name visit begin end &rest args)
+                       (should (<= (- end begin) (* 256 1024)))
+                       (apply read name visit begin end args))))
+            (should (string-prefix-p "GIF89a" (appkit-media--normalize-image-cache-file file))))
+          (with-temp-buffer
+            (set-buffer-multibyte nil)
+            (insert-file-contents-literally file)
+            (should (equal (buffer-string) bytes))))
+      (delete-file file))))
+
 (ert-deftest appkit-media-queued-request-retains-download-policy ()
   (let* ((directory (make-temp-file "appkit-queued-policy-" t))
          (target (expand-file-name "entry" directory))

@@ -149,6 +149,15 @@ image-capable frame.  Return nil when no such frame exists."
   "Return the MIME type for image TYPE, or nil."
   (cadr (assq type appkit-media-image-formats)))
 
+(defun appkit-media-image-decoder (type)
+  "Return an available Emacs decoder for the detected image TYPE."
+  (when type
+    (cond ((image-type-available-p type) type)
+          ((and (assq type appkit-media-image-formats)
+                (image-type-available-p 'imagemagick)
+                (memq (intern (upcase (symbol-name type))) (imagemagick-filter-types)))
+           'imagemagick))))
+
 (defvar appkit-media--file-presentations (make-hash-table :test #'equal :weakness 'value)
   "Reclaimable file metadata and prepared displays keyed by content version.")
 
@@ -220,7 +229,7 @@ release entries at teardown.  Nil results and missing files are never cached."
 
 (defun appkit-media-image-probe (file &optional header-only)
   "Return cached local FILE metadata without decoding raster pixels.
-The plist has :format, :type (Emacs decoder), :mime, :width, :height and
+The plist has :format, :type (image header type), :mime, :width, :height and
 :animated-p.  With HEADER-ONLY, skip GIF/WebP frame counts and the native
 Lottie metadata query.  Unknown dimensions and unavailable files return nil
 for the corresponding fields."
@@ -1206,7 +1215,8 @@ its own policy while the underlying descriptor can be shared."
                           (cdr size)
                         (appkit-media-ch-height-spec (appkit-media--preview-size-rows size))))
          (type (plist-get probe :type))
-         (key (list 'preview size height-spec image-transform-smoothing
+         (decoder (appkit-media-image-decoder type))
+         (key (list 'preview size height-spec decoder image-transform-smoothing
                     (and lottie (fboundp 'video-background-color) (video-background-color))))
          (image
           (appkit-media-cached-file-presentation
@@ -1225,13 +1235,10 @@ its own policy while the underlying descriptor can be shared."
                                        file (car size) (cdr size) 'contain)))
                        (setf (plist-get (cdr box) :appkit-media-poster-file) file)
                        box))
-                    (type
-                     (cl-loop for decoder in (if (image-type-available-p 'imagemagick)
-                                                 (list type 'imagemagick) (list type))
-                              thereis (ignore-errors
-                                        (create-image file decoder nil :height height-spec
-                                                      :max-width (car size) :scale 1.0
-                                                      :ascent 'center)))))))
+                    (decoder
+                     (ignore-errors
+                       (create-image file decoder nil :height height-spec
+                                     :max-width (car size) :scale 1.0 :ascent 'center))))))
                (setf (plist-get (cdr poster) :appkit-media-file-version) (plist-get probe :version))
                (appkit-media-set-preview-size poster size))))))
     (appkit-media--prepare-file-image image file options probe)))
@@ -1272,9 +1279,11 @@ with `appkit-media-one-line-image-display-string'."
                  (list 'image :type 'pbm :data "P1\n2 2\n0 1\n1 0\n"
                        :width width :height height :scale 1.0
                        :appkit-media-nslices 1 :appkit-media-thumbnail thumbnail)))
-              (type (ignore-errors
-                      (create-image file type nil :height '(1 . ch) :max-width width
-                                    :scale 1.0 :appkit-media-nslices 1))))))
+              (t
+               (when-let* ((decoder (appkit-media-image-decoder type)))
+                 (ignore-errors
+                   (create-image file decoder nil :height '(1 . ch) :max-width width
+                                 :scale 1.0 :appkit-media-nslices 1)))))))
         (appkit-media--prepare-file-image image file (append options (list :fit fit)) probe)))))
 
 (defun appkit-media-normalize-image-bytes (bytes)
