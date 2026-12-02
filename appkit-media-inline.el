@@ -19,7 +19,7 @@
 (declare-function appkit-media-track-poster "appkit-media-track" (track))
 (declare-function appkit-media-track-index "appkit-media-track" (track))
 (declare-function appkit-media--track-layout "appkit-media-track" (track))
-(declare-function appkit-media--track-scene "appkit-media-track" (track))
+(declare-function appkit-media--track-scene "appkit-media-track" (track &optional layout))
 (autoload 'appkit-media-track-activate "appkit-media-track")
 
 (cl-defstruct (appkit-media-inline-host
@@ -744,18 +744,19 @@ A parked host is still inside a render transaction and keeps its lease."
             (unless (gethash host visible) (puthash host window visible)))))
       ;; Release old players before admitting newly visible animations.
       (appkit-media--inline-release-hidden visible)
-      (maphash
-       (lambda (host window)
-         (if (not (appkit-media-inline-host-live-p host))
-             (appkit-media--inline-close host)
-           (appkit-media--inline-refresh-thumbnail host window)
-           (when (appkit-media--inline-autoplay-p host window)
-             (condition-case err
-                 (appkit-media--inline-use host 'inline)
-               (error
-                (setf (appkit-media-inline-host-autoplay-disabled-p host) t)
-                (message "Inline media unavailable: %s" (error-message-string err)))))))
-       visible))))
+      (video-with-background-cache
+        (maphash
+         (lambda (host window)
+           (if (not (appkit-media-inline-host-live-p host))
+               (appkit-media--inline-close host)
+             (appkit-media--inline-refresh-thumbnail host window)
+             (when (appkit-media--inline-autoplay-p host window)
+               (condition-case err
+                   (appkit-media--inline-use host 'inline)
+                 (error
+                  (setf (appkit-media-inline-host-autoplay-disabled-p host) t)
+                  (message "Inline media unavailable: %s" (error-message-string err)))))))
+         visible)))))
 
 (defun appkit-media--inline-set-hooks (enable)
   "Watch occurrence lifetime and visibility in this buffer when ENABLE is set."

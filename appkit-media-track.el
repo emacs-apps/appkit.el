@@ -189,10 +189,10 @@ that height keeps Emacs from stretching them.  The result contains `:scale',
               (_ (copy-tree area t))))
           map))
 
-(defun appkit-media--track-scene (track)
+(defun appkit-media--track-scene (track &optional layout)
   "Create TRACK's composite Canvas without modifying any prepared image."
   (let* ((host (appkit-media-track-host track))
-         (layout (appkit-media--track-layout track))
+         (layout (or layout (appkit-media--track-layout track)))
          (width (plist-get layout :width))
          (height (plist-get layout :height))
          (poster (appkit-media-track-poster track))
@@ -256,7 +256,7 @@ that height keeps Emacs from stretching them.  The result contains `:scale',
                            session (plist-get cell :width) (plist-get layout :height)
                            :poster (appkit-media-track-poster track)
                            :fit (or (plist-get item :fit) 'contain)
-                           :canvas (appkit-media--track-scene track)
+                           :canvas (appkit-media--track-scene track layout)
                            :canvas-width (plist-get layout :width)
                            :canvas-height (plist-get layout :height)
                            :destination-x (plist-get cell :x)
