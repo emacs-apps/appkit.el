@@ -208,9 +208,9 @@ identifies the appearance of these functions; omit it to disable their cache.
 POSTER-ONLY drops playback and slot metadata, e.g. for an unrevealed spoiler."
   (when-let* (((eq (car-safe image) 'image))
               ((image-type-available-p 'svg))
-              ((fboundp 'svg-embed))
               (props (cdr image))
-              (source (appkit-media--decoration-source-key props)))
+              (source (appkit-media--decoration-source-key props))
+              ((fboundp (if (eq (car source) 'data) 'svg-embed 'svg-embed-base-uri-image))))
     (let* ((fitted (plist-get props :appkit-media-preview-size))
            (layout (plist-get props :appkit-media-poster-layout))
            (size (or (and fitted (appkit-media-preview-display-size fitted))
@@ -255,11 +255,14 @@ POSTER-ONLY drops playback and slot metadata, e.g. for an unrevealed spoiler."
           (when (eq (car source) 'file)
             (setf (plist-get display :base-uri) (appkit-media--svg-base-uri (cadr source))
                   (plist-get display :appkit-media-file-version) (cdr source)))
-          (unless poster-only
-            (dolist (p '(:appkit-media-playback :appkit-media-slot-key))
-              (when (plist-member props p)
-                (setq display (plist-put display p (plist-get props p))))))
-          (apply #'create-image data 'svg t display))))))
+          (appkit-media--bind-image
+           (apply #'create-image data 'svg t display)
+           ;; A flattened SVG has no per-item track hotspots.
+           (when-let* (((not poster-only))
+                       (binding (appkit-media--image-binding image)))
+             (appkit-media--image-binding-create
+              :playback (appkit-media--image-binding-playback binding)
+              :slot-key (appkit-media--image-binding-slot-key binding)))))))))
 
 (provide 'appkit-media-video)
 

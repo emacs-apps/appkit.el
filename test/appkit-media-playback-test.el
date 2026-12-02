@@ -25,7 +25,7 @@
                  :cache-directory "/tmp/verse-media"
                  :cache-policy 'automatic
                  :request-headers headers))
-         (plan (plist-get (cdr image) :appkit-media-playback)))
+         (plan (appkit-media-image-playback image)))
     (should (appkit-media-playback-p plan))
     (should (eq 'video (appkit-media-playback-kind plan)))
     (should (equal resource (appkit-media-playback-resource plan)))

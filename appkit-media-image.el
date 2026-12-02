@@ -473,16 +473,14 @@ Do not mutate the returned descriptor.  Rasterization is deferred to display."
   "Return an SVG base filename alongside canonical local PATH."
   (expand-file-name ".appkit-poster.svg" (file-name-directory path)))
 
-(defun appkit-media--embed-strip-file (svg path base mime &rest attributes)
-  "Draw canonical PATH in SVG, relative to BASE wherever librsvg permits."
-  (let ((directory (file-name-directory base)))
-    ;; librsvg cannot resolve siblings outside its base directory.  Keep
-    ;; these cells self-contained without widening the SVG's file access.
-    (if (not (string-prefix-p directory path))
-        (apply #'svg-embed svg path mime nil attributes)
-      (apply #'svg-embed-base-uri-image svg
-             (mapconcat #'url-hexify-string (split-string (substring path (length directory)) "/") "/")
-             attributes))))
+(defun appkit-media--strip-directory (paths)
+  "Return the closest directory containing all canonical PATHS, when one exists."
+  (when-let* ((files (delq nil (copy-sequence paths)))
+              (directory (file-name-directory (car files))))
+    (dolist (path (cdr files))
+      (while (and directory (not (string-prefix-p directory path)))
+        (setq directory (file-name-parent-directory directory))))
+    directory))
 
 (defun appkit-media--strip-image-from-plan (plan)
   "Prepare the zero-offset SVG and complete hotspot map for PLAN."
@@ -506,20 +504,28 @@ Do not mutate the returned descriptor.  Rasterization is deferred to display."
                           (setq appkit-media--horizontal-strip-images
                                 (make-hash-table :test #'equal :weakness 'value)))))
           (or (gethash key cache)
-              (let ((svg (svg-create width height :viewBox (format "0 0 %d %d" width height)))
-                    base image-map)
-                (dolist (cell geometry)
+              (let* ((svg (svg-create width height :viewBox (format "0 0 %d %d" width height)))
+                     (paths (mapcar (lambda (item)
+                                      (let ((file (plist-get item :file)))
+                                        (and (appkit-media-image-mime-type file) (file-truename file))))
+                                    items))
+                     (directory (appkit-media--strip-directory paths))
+                     image-map)
+                (cl-loop for cell in geometry for path in paths do
                   (let* ((item (plist-get cell :item))
-                         (file (plist-get item :file))
                          (x (plist-get cell :x))
                          (w (plist-get cell :width)))
-                    (when-let* ((mime (appkit-media-image-mime-type file))
-                                (path (file-truename file)))
-                      (unless base (setq base (appkit-media--svg-base-uri path)))
-                      (appkit-media--embed-strip-file
-                       svg path base mime :x x :y 0 :width w :height height
-                       :preserveAspectRatio (if (eq (plist-get item :fit) 'cover)
-                                                "xMidYMid slice" "xMidYMid meet"))
+                    (when path
+                      (let ((attrs (list :x x :y 0 :width w :height height
+                                         :preserveAspectRatio (if (eq (plist-get item :fit) 'cover)
+                                                                  "xMidYMid slice" "xMidYMid meet"))))
+                        (if directory
+                            (apply #'svg-embed-base-uri-image svg
+                                   (mapconcat #'url-hexify-string
+                                              (split-string (substring path (length directory)) "/") "/")
+                                   attrs)
+                          ;; Separate filesystem volumes have no common base URI.
+                          (apply #'svg-embed svg path (appkit-media-image-mime-type path) nil attrs)))
                       (when (plist-get item :play-icon)
                         (appkit-media-append-video-play-icon svg w height x 0)))
                     (push (list `(rect . ((,x . 0) . (,(+ x w) . ,height)))
@@ -534,7 +540,7 @@ Do not mutate the returned descriptor.  Rasterization is deferred to display."
                                     (mapcar (lambda (cell) (plist-get cell :width)) geometry)
                                     :appkit-media-strip-offset 0
                                     :appkit-media-file-version versions
-                                    (and base (list :base-uri base)))))
+                                    (and directory (list :base-uri (expand-file-name ".appkit-poster.svg" directory))))))
                   (puthash (copy-tree key) image cache)))))
       (error nil))))
 
@@ -702,8 +708,7 @@ BACKGROUND applies to opaque Canvas posters.  PROBE is FILE's image metadata."
           (let ((thumbnail (appkit-media--thumbnail-create
                             :source file :width width :height height :animated-p animated
                             :fit fit :poster poster :background background)))
-            (setf (plist-get (cdr poster) :appkit-media-thumbnail-key) key
-                  (plist-get (cdr poster) :width) (cons (/ (float width) height) 'ch)
+            (setf (plist-get (cdr poster) :width) (cons (/ (float width) height) 'ch)
                   (plist-get (cdr poster) :height) '(1 . ch))
             (unless static
               (let ((cell (list (appkit-media--thumbnail-job-create :thumbnail thumbnail))))
@@ -714,6 +719,53 @@ BACKGROUND applies to opaque Canvas posters.  PROBE is FILE's image metadata."
               (add-hook 'video-player-error-hook #'appkit-media--thumbnail-error)
               (appkit-media--thumbnail-schedule))
             (puthash key thumbnail appkit-media--thumbnail-cache))))))
+
+(cl-defstruct (appkit-media--image-binding
+               (:constructor appkit-media--image-binding-create)
+               (:copier nil))
+  "Per-use behavior of a prepared image, independent of its pixel cache key."
+  (playback nil :read-only t)
+  (slot-key nil :read-only t)
+  (track nil :read-only t))
+
+(defvar appkit-media--image-bindings (make-hash-table :test #'eq :weakness 'key)
+  "Bindings owned by prepared descriptors, independent of image equality.
+A new view of the same pixels inherits behavior only through AppKit's sizing
+and decoration functions.  An ordinary Lisp copy is a static poster.")
+
+(defun appkit-media--image-binding (image)
+  "Return the binding for IMAGE, including older annotated descriptors."
+  (or (gethash image appkit-media--image-bindings)
+      (let ((props (cdr-safe image)))
+        (when (or (plist-get props :appkit-media-playback)
+                  (plist-get props :appkit-media-slot-key)
+                  (plist-get props :appkit-media-track))
+          (appkit-media--image-binding-create
+           :playback (plist-get props :appkit-media-playback)
+           :slot-key (plist-get props :appkit-media-slot-key)
+           :track (plist-get props :appkit-media-track))))))
+
+(defun appkit-media-image-playback (image)
+  "Return the playback plan of prepared IMAGE."
+  (when-let* ((binding (appkit-media--image-binding image)))
+    (appkit-media--image-binding-playback binding)))
+
+(defun appkit-media-image-slot-key (image)
+  "Return the stable presentation slot of prepared IMAGE."
+  (when-let* ((binding (appkit-media--image-binding image)))
+    (appkit-media--image-binding-slot-key binding)))
+
+(defun appkit-media--bind-image (image binding)
+  "Attach BINDING to the fresh descriptor IMAGE and return IMAGE."
+  (when (and image binding)
+    ;; A copy of a descriptor made before bindings were introduced can still
+    ;; carry its old plan.  Never pass those fields to the native image cache.
+    (let ((props (cdr image)))
+      (dolist (key '(:appkit-media-playback :appkit-media-slot-key :appkit-media-track))
+        (cl-remf props key))
+      (setcdr image props))
+    (puthash image binding appkit-media--image-bindings))
+  image)
 
 (defun appkit-media--image-poster (image)
   "Return IMAGE's shared first-frame pixel store, or IMAGE itself."
@@ -727,21 +779,32 @@ BACKGROUND applies to opaque Canvas posters.  PROBE is FILE's image metadata."
   "Immutable image occurrence and its authored span geometry."
   (image nil :read-only t)
   (span-length nil :read-only t)
-  (slices nil :read-only t))
+  (slices nil :read-only t)
+  (prepared-binding nil :read-only t))
 
-(defun appkit-media--prepared-image-p (image)
-  "Return non-nil when IMAGE needs an independently mounted occurrence."
-  (let ((thumbnail (plist-get (cdr image) :appkit-media-thumbnail))
-        (plan (plist-get (cdr image) :appkit-media-playback)))
-    (or (plist-get (cdr image) :appkit-media-track)
-        (if thumbnail
-            (or (appkit-media--thumbnail-background thumbnail)
-                (and plan
-                     (or (appkit-media-playback-interaction plan)
-                         (and (appkit-media-playback-autoplay plan)
-                              (appkit-media-playback-animated-p plan))
-                         (appkit-media-playback-inline-autoplay plan))))
-          plan))))
+(defun appkit-media--occurrence-binding (occurrence)
+  "Read the behavior captured for OCCURRENCE, including spans predating bindings."
+  (condition-case nil
+      (appkit-media--occurrence-prepared-binding occurrence)
+    (args-out-of-range
+     (appkit-media--image-binding (appkit-media--occurrence-image occurrence)))))
+
+(defun appkit-media--image-occurrence (image span-length slices)
+  "Capture IMAGE's binding for an independent SPAN-LENGTH by SLICES occurrence."
+  (let* ((thumbnail (plist-get (cdr image) :appkit-media-thumbnail))
+         (binding (appkit-media--image-binding image))
+         (plan (and binding (appkit-media--image-binding-playback binding))))
+    (when (or (and binding (appkit-media--image-binding-track binding))
+              (if thumbnail
+                  (or (appkit-media--thumbnail-background thumbnail)
+                      (and plan
+                           (or (appkit-media-playback-interaction plan)
+                               (and (appkit-media-playback-autoplay plan)
+                                    (appkit-media-playback-animated-p plan))
+                               (appkit-media-playback-inline-autoplay plan))))
+                plan))
+      (appkit-media--occurrence-create :image image :prepared-binding binding
+                                       :span-length span-length :slices slices))))
 
 (defun appkit-media--file-animated-p (file)
   "Return non-nil when local FILE contains multiple native animation frames."
@@ -750,7 +813,7 @@ BACKGROUND applies to opaque Canvas posters.  PROBE is FILE's image metadata."
 (defun appkit-media-animated-image-p (image)
   "Return non-nil when IMAGE has known animation capability."
   (when (eq (car-safe image) 'image)
-    (when-let* ((playback (plist-get (cdr image) :appkit-media-playback)))
+    (when-let* ((playback (appkit-media-image-playback image)))
       (appkit-media-playback-animated-p playback))))
 
 (cl-defun appkit-media-image-with-resource
@@ -767,10 +830,12 @@ reconfigured.  PREVIEW-SIZE sets the fitted (WIDTH . HEIGHT) in default-scale
 pixels and its row count on the returned descriptor.
 
 Playback metadata replaces any previous plan, including a previous resource.
+Use `appkit-media-image-playback' to read the plan.  AppKit display sizing
+preserves it, while an ordinary Lisp copy carries only the pixel descriptor.
 ANIMATED defaults to local source metadata, or IMAGE's known capability when
 RESOURCE has no local file.  Its `auto', t or nil directive is retained for
-later resource resolution.  SOURCE-PROBE can supply the complete result of
-`appkit-media-image-probe' for RESOURCE's file.  No acquisition or playback occurs here.
+later resolution.  SOURCE-PROBE is the result of `appkit-media-image-probe'
+for the local file.  Preparing a descriptor starts no playback or acquisition.
 INTERACTION nil preserves enclosing actions; `media' supplies normal media
 actions and `open' always opens the viewer.  AUTOPLAY is eligibility for
 image animation, not a request to start playback.  MUTED, INLINE-AUTOPLAY,
@@ -801,31 +866,17 @@ CACHE-KEY identifies content independently of expiring source URLs."
         (setf (plist-get (cdr copy) :appkit-media-preview-size) preview-size
               (plist-get (cdr copy) :appkit-media-nslices)
               (appkit-media--preview-size-rows preview-size)))
-      (setcdr copy
-              (plist-put
-               (cdr copy) :appkit-media-playback
-               (appkit-media-playback-create
-                :resource resource
-                :kind kind
-                :label label
-                :interaction interaction
-                :autoplay autoplay
-                :muted muted
-                :inline-autoplay inline-autoplay
-                :loop loop
-                :animation animated
-                :animated-p (and animated-p t)
-                :resolve-function resolve-function
-                :cache-key cache-key
-                :cache-directory cache-directory
-                :cache-policy cache-policy
-                :live live
-                :request-headers request-headers
-                :animation-loop-policy animation-loop-policy
-                :fit fit)))
-      (setcdr copy (plist-put (cdr copy) :appkit-media-slot-key
-                              (copy-tree slot-key)))
-      copy)))
+      (appkit-media--bind-image
+       copy (appkit-media--image-binding-create
+             :slot-key (copy-tree slot-key)
+             :playback (appkit-media-playback-create
+                        :resource resource :kind kind :label label
+                        :interaction interaction :autoplay autoplay :muted muted
+                        :inline-autoplay inline-autoplay :loop loop :animation animated
+                        :animated-p (and animated-p t) :resolve-function resolve-function
+                        :cache-key cache-key :cache-directory cache-directory
+                        :cache-policy cache-policy :live live :request-headers request-headers
+                        :animation-loop-policy animation-loop-policy :fit fit))))))
 
 (defun appkit-media-image-display-string (image fallback)
   "Return FALLBACK displayed as IMAGE, or FALLBACK when IMAGE is nil.
@@ -835,19 +886,13 @@ cached image stay separate without copying its pixels.  Playback annotations
 are inert until the containing text is mounted."
   (if (not image)
       fallback
-    (let* ((prepared (appkit-media--prepared-image-p image))
-           (string
-            (propertize (or fallback " ")
+    (let ((string
+           (propertize (or fallback " ")
                         'display (list '(slice 0 0 1.0 1.0)
                                        (appkit-media--image-poster image))
                         'rear-nonsticky '(display appkit-media-occurrence))))
-      (when prepared
-        (put-text-property 0 (length string) 'appkit-media-occurrence
-                           (appkit-media--occurrence-create
-                            :image image
-                            :span-length (length string)
-                            :slices 1)
-                           string))
+      (when-let* ((occurrence (appkit-media--image-occurrence image (length string) 1)))
+        (put-text-property 0 (length string) 'appkit-media-occurrence occurrence string))
       string)))
 
 (defun appkit-media-one-line-image-display-string (image fallback)
@@ -920,15 +965,16 @@ nil IMAGE returns it unchanged."
 Static Canvas posters copy their actual pixels before display sizing.
 Live Canvas descriptors retain the identity of their externally updated
 pixel buffers.  Other image descriptors are copied as before."
-  (if (eq (plist-get (cdr-safe image) :type) 'canvas)
-      (let ((render-image
-             (if (plist-get (cdr image) :video-static-poster)
-                 (video-canvas-copy image)
-               image)))
-        (plist-put (cdr render-image) :height height)
-        render-image)
-    (let ((properties (copy-sequence (cdr-safe image))))
-      (cons 'image (plist-put properties :height height)))))
+  (let ((render-image
+         (cond
+          ((not (eq (plist-get (cdr-safe image) :type) 'canvas))
+           (cons 'image (copy-sequence (cdr-safe image))))
+          ((plist-get (cdr image) :video-static-poster) (video-canvas-copy image))
+          (t image))))
+    (setf (plist-get (cdr render-image) :height) height)
+    (unless (eq render-image image)
+      (appkit-media--bind-image render-image (appkit-media--image-binding image)))
+    render-image))
 
 (defun appkit-media--line-slice-geometry (image &optional slices)
   "Return (RENDER-IMAGE SLICE-COUNT SLICE-HEIGHT) for displaying IMAGE.
@@ -960,13 +1006,7 @@ IMAGE is not mutated.  After `text-scale-mode', rebuild and call this
 again so the rows follow the new line height."
   (pcase-let* ((`(,render-image ,slice-count ,slice-height)
                 (appkit-media--line-slice-geometry image))
-               (prepared (appkit-media--prepared-image-p render-image))
-               (occurrence
-                (and prepared
-                     (appkit-media--occurrence-create
-                      :image render-image
-                      :span-length 1
-                      :slices slice-count))))
+               (occurrence (appkit-media--image-occurrence render-image 1 slice-count)))
     (cl-loop for slice-index below slice-count
              collect
              (let ((row
@@ -999,14 +1039,8 @@ SLICES overrides the image's line count for this insertion."
     (pcase-let*
         ((`(,render-image ,slice-count ,slice-height)
           (appkit-media--line-slice-geometry image slices))
-         (prepared (appkit-media--prepared-image-p render-image))
          (label (or fallback "[image]"))
-         (occurrence
-          (and prepared
-               (appkit-media--occurrence-create
-                :image render-image
-                :span-length (length label)
-                :slices slice-count))))
+         (occurrence (appkit-media--image-occurrence render-image (length label) slice-count)))
       (dotimes (slice-index slice-count)
         (when (> slice-index 0)
           (appkit-media-insert-slice-newline)
@@ -1073,8 +1107,9 @@ Use the current line height when LINE-HEIGHT is nil."
     (cons (max 1 (round (* (car size) line-height) base-height))
           (max 1 (round (* (cdr size) line-height) base-height)))))
 
-(cl-defun appkit-media-preview-placeholder-image (size &key label (bottom-gap 0))
-  "Reserve fitted SIZE with an optional centered LABEL above BOTTOM-GAP pixels."
+(cl-defun appkit-media-preview-placeholder-image (size &key label play-icon (bottom-gap 0))
+  "Reserve fitted SIZE above BOTTOM-GAP pixels.
+Center LABEL in the content, or below the transport badge when PLAY-ICON is set."
   (when (and (fboundp 'svg-create) (image-type-available-p 'svg)
              (appkit-media-image-capable-frame))
     (let* ((width (car size))
@@ -1083,8 +1118,11 @@ Use the current line height when LINE-HEIGHT is nil."
            (svg (svg-create width height))
            (color (or (face-foreground 'shadow nil t) "gray50")))
       (svg-rectangle svg 0 0 width content-height :fill color :fill-opacity 0.12)
+      (when play-icon
+        (appkit-media-append-video-play-icon svg width content-height))
       (when label
-        (svg-text svg label :x (/ width 2) :y (/ content-height 2)
+        (svg-text svg label :x (/ width 2)
+                  :y (if play-icon (max 0 (- content-height 12)) (/ content-height 2))
                   :text-anchor "middle" :dominant-baseline "middle"
                   :font-size 13 :fill color))
       (svg-image svg :scale 1.0 :ascent 'center :appkit-media-preview-size size

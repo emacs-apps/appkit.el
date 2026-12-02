@@ -77,15 +77,13 @@ tracks in the same row, or nil to disable retention."
                   prepared pixel-height pixel-gap)))
       (when plan
         (when-let* ((image (appkit-media--strip-image-from-plan plan)))
-          (cons 'image
-                (plist-put
-                 (plist-put (copy-sequence (cdr image)) :appkit-media-slot-key
-                            (copy-tree slot-key)) :appkit-media-track
-                            (appkit-media--track-descriptor-create
-                             :plan plan :poster image
-                             :label label
-                             :session-function session-function
-                             :open-function open-function))))))))
+          (appkit-media--bind-image
+           (cons 'image (copy-sequence (cdr image)))
+           (appkit-media--image-binding-create
+            :slot-key (copy-tree slot-key)
+            :track (appkit-media--track-descriptor-create
+                    :plan plan :poster image :label label
+                    :session-function session-function :open-function open-function))))))))
 
 (defun appkit-media-track-at-point (&optional position)
   "Return the live track at POSITION in the current buffer, or nil."

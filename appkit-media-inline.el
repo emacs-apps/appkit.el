@@ -336,14 +336,14 @@ This only queues a bounded first-frame job; it never decodes synchronously."
                 (or (appkit-media-inline-host-parked host)
                     (appkit-media-inline-host-live-p host)))))))
 
-(defun appkit-media--inline-identity (image)
-  "Return IMAGE's stable slot and content identity, excluding its geometry.
+(defun appkit-media--inline-identity (binding)
+  "Return BINDING's stable slot and content identity, excluding its geometry.
 A resolver-only plan needs a cache key: a new resolver closure is neither
 proof of new content nor proof of the same content."
-  (when-let* ((slot (plist-get (cdr image) :appkit-media-slot-key)))
+  (when-let* (binding (slot (appkit-media--image-binding-slot-key binding)))
     (cond
-     ((plist-get (cdr image) :appkit-media-track)
-      (let ((descriptor (plist-get (cdr image) :appkit-media-track)))
+     ((appkit-media--image-binding-track binding)
+      (let ((descriptor (appkit-media--image-binding-track binding)))
         (list slot 'track
               (mapcar (lambda (cell)
                         (let ((item (plist-get cell :item)))
@@ -351,8 +351,8 @@ proof of new content nor proof of the same content."
                                 (plist-get item :playable-p)
                                 (plist-get item :fit))))
                       (plist-get (appkit-media--track-descriptor-plan descriptor) :items)))))
-     ((plist-get (cdr image) :appkit-media-playback)
-      (let* ((plan (plist-get (cdr image) :appkit-media-playback))
+     ((appkit-media--image-binding-playback binding)
+      (let* ((plan (appkit-media--image-binding-playback binding))
              (resource (appkit-media-playback-resource plan))
              (content (or (and (appkit-media-playback-cache-key plan)
                                (list 'cache (appkit-media-playback-cache-key plan)))
@@ -369,8 +369,7 @@ proof of new content nor proof of the same content."
 
 (defun appkit-media--inline-adopt (occurrence owner)
   "Claim a parked host of OWNER for OCCURRENCE's stable slot and content."
-  (let* ((image (appkit-media--occurrence-image occurrence))
-         (identity (appkit-media--inline-identity image)))
+  (let ((identity (appkit-media--inline-identity (appkit-media--occurrence-binding occurrence))))
     (when-let* ((host (and identity
                            (cl-find-if
                             (lambda (candidate)
@@ -771,15 +770,16 @@ A parked host is still inside a render transaction and keeps its lease."
 (defun appkit-media--inline-attach (ranges occurrence owner)
   "Mount RANGES of OCCURRENCE, reclaiming OWNER's matching parked host."
   (let* ((poster (appkit-media--occurrence-image occurrence))
-         (plan (plist-get (cdr poster) :appkit-media-playback))
-         (descriptor (plist-get (cdr poster) :appkit-media-track))
+         (binding (appkit-media--occurrence-binding occurrence))
+         (plan (and binding (appkit-media--image-binding-playback binding)))
+         (descriptor (and binding (appkit-media--image-binding-track binding)))
          (interaction (and plan (appkit-media-playback-interaction plan)))
          (resource (and plan (appkit-media-playback-resource plan)))
          (host (or (appkit-media--inline-adopt occurrence owner)
                    (appkit-media--inline-host-create
                     :buffer (current-buffer)
                     :owner owner
-                    :identity (appkit-media--inline-identity poster))))
+                    :identity (appkit-media--inline-identity binding))))
          map
          completed)
     (unwind-protect
@@ -897,8 +897,9 @@ Return newly created hosts in order."
              (next (next-single-property-change
                     position 'appkit-media-occurrence nil end))
              (poster (and occurrence (appkit-media--occurrence-image occurrence)))
-             (plan (and poster (plist-get (cdr poster) :appkit-media-playback)))
-             (track (and poster (plist-get (cdr poster) :appkit-media-track))))
+             (binding (and occurrence (appkit-media--occurrence-binding occurrence)))
+             (plan (and binding (appkit-media--image-binding-playback binding)))
+             (track (and binding (appkit-media--image-binding-track binding))))
         (when (or track
                   (when-let* ((thumbnail (plist-get (cdr poster) :appkit-media-thumbnail)))
                     (appkit-media--thumbnail-background thumbnail))

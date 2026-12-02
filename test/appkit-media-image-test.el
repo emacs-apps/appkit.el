@@ -102,12 +102,12 @@
                            file 128 64 nil :slot-key 'first :interaction 'open))
                    (other (appkit-media-preview-image-from-file
                            file 128 64 nil :slot-key 'second :resource nil :kind 'video)))
-              (should (eq 'first (plist-get (cdr image) :appkit-media-slot-key)))
-              (should (eq 'second (plist-get (cdr other) :appkit-media-slot-key)))
+              (should (eq 'first (appkit-media-image-slot-key image)))
+              (should (eq 'second (appkit-media-image-slot-key other)))
               (should-not (appkit-media-playback-resource
-                           (plist-get (cdr other) :appkit-media-playback)))
+                           (appkit-media-image-playback other)))
               (should (eq 'open (appkit-media-playback-interaction
-                                 (plist-get (cdr image) :appkit-media-playback)))))
+                                 (appkit-media-image-playback image)))))
             (should (equal (nreverse reads) '((0 4096) (32772 33284)))))
           (with-temp-file file (insert "GIF89a" (unibyte-string 2 0 1 0)))
           (should (equal '(2 . 1) (appkit-media-image-file-size file))))
@@ -187,8 +187,8 @@
               (should (string-match-p "xMidYMid slice" xml))
               (should (string-match-p "%23" xml))
               (should-not (string-match-p "base64" xml))
-              (should-not (plist-get (cdr image) :appkit-media-playback))
-              (should (eq (plist-get (cdr interactive) :appkit-media-slot-key) 'left))
+              (should-not (appkit-media-image-playback image))
+              (should (eq (appkit-media-image-slot-key interactive) 'left))
               (should (equal (plist-get (cdr decorated) :base-uri) (plist-get (cdr image) :base-uri)))
               (should (string-match-p "%23" (plist-get (cdr decorated) :data)))
               (should (equal (image-size decorated t) '(40 . 60))))))
@@ -302,8 +302,9 @@
                          (insert (image-property image :data))
                          (mapcar (lambda (node) (dom-attr node 'href))
                                  (dom-by-tag (libxml-parse-xml-region (point-min) (point-max)) 'image)))))
-            (should (equal (car refs) "a%20%23.svg"))
-            (should (equal (cadr refs) (concat "data:image/svg+xml;base64," (base64-encode-string blue t))))))
+            (should (equal (file-name-directory (image-property image :base-uri))
+                           (file-name-as-directory (file-truename dir))))
+            (should (equal refs '("Album/a%20%23.svg" "album/a%20%23.svg")))))
       (delete-directory dir t))))
 
 (ert-deftest appkit-media-horizontal-strip-plan-is-renderer-independent ()
@@ -483,6 +484,16 @@
         (should (eq (cadr (get-text-property 0 'display (car rows)))
                     (cadr (get-text-property 0 'display (cadr rows)))))
         (should (equal snapshot descriptor))))))
+
+(ert-deftest appkit-media-existing-occurrences-survive-reload ()
+  (let* ((poster '(image :type png :appkit-media-playback older-plan
+                        :appkit-media-slot-key retained-slot))
+         (old (record 'appkit-media--occurrence poster 4 2))
+         (binding (appkit-media--occurrence-binding old)))
+    (should (= 4 (appkit-media--occurrence-span-length old)))
+    (should (= 2 (appkit-media--occurrence-slices old)))
+    (should (eq 'older-plan (appkit-media--image-binding-playback binding)))
+    (should (eq 'retained-slot (appkit-media--image-binding-slot-key binding)))))
 
 (ert-deftest appkit-media-gif-capability-survives-static-poster-wrapping ()
   "Actual frame counts, not extensions or poster decoders, determine playback."
@@ -842,7 +853,7 @@
             (should (equal '(1 . ch) (plist-get (cdr poster) :height)))
             (should (equal '((file . "/original/video.mp4"))
                            (appkit-media-playback-resource
-                            (plist-get (cdr video) :appkit-media-playback))))
+                            (appkit-media-image-playback video))))
             (dotimes (_ 50)
               (appkit-media-one-line-preview-image-from-file file 40 'contain))
             (should-not (get-text-property 0 'appkit-media-occurrence text))
