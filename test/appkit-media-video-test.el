@@ -25,8 +25,7 @@
          (equal poster-key (appkit-media-video-preview-policy-key)))))))
 
 (ert-deftest appkit-media-video-preview-uses-static-poster-source ()
-  (let ((appkit-media--video-preview-processes
-         (make-hash-table :test #'equal))
+  (let ((appkit-media--video-preview-queue nil)
         (buffer (generate-new-buffer " *appkit-video-static-test*"))
         command
         executable-queries)
@@ -47,7 +46,7 @@
            :key '(disco . "attachment-1")
            :source "https://cdn.example.invalid/long.mp4"
            :preview-source "https://media.example.invalid/poster.jpg"
-           :cache-base "/tmp/appkit-static-preview"
+           :cache-base (expand-file-name "appkit-static-preview" temporary-file-directory)
            :callback #'ignore)
           (should (equal "/usr/bin/ffmpeg" (car command)))
           (should (member "https://media.example.invalid/poster.jpg" command))
@@ -60,43 +59,58 @@
           (should (member "-frames:v" command))
           (should (string-suffix-p ".jpg" (car (last command))))
           (should (equal '("ffmpeg") executable-queries)))
+      (when appkit-media--video-preview-queue
+        (appkit-task-queue-cancel appkit-media--video-preview-queue))
       (when (buffer-live-p buffer) (kill-buffer buffer)))))
 
-(ert-deftest appkit-media-cancel-video-preview-detaches-before-cleanup ()
-  (let* ((appkit-media--video-preview-processes
-          (make-hash-table :test #'equal))
-         (buffer (generate-new-buffer " *appkit-video-cancel-test*"))
-         deleted)
-    (let ((target (make-temp-file "appkit-video-partial")))
-      (puthash '(qq . "preview")
-               (appkit-media--video-preview-job-create
-                :process :process
-                :target-file target)
-               appkit-media--video-preview-processes)
-      (cl-letf (((symbol-function 'processp)
-                 (lambda (process) (eq process :process)))
-                ((symbol-function 'process-live-p)
-                 (lambda (_process) t))
-                ((symbol-function 'delete-process)
-                 (lambda (process)
-                   (setq deleted process)
-                   (should-not
-                    (gethash '(qq . "preview")
-                             appkit-media--video-preview-processes))))
-                ((symbol-function 'process-buffer)
-                 (lambda (_process) buffer)))
-        (should
-         (appkit-media-cancel-video-preview '(qq . "preview")))
-        (should (eq :process deleted))
-        (should-not (buffer-live-p buffer))
-        (should-not (file-exists-p target))
-        (should-not
-         (gethash '(qq . "preview")
-                  appkit-media--video-preview-processes))))))
+(ert-deftest appkit-media-video-preview-cancels-and-drains-in-order ()
+  (let* ((appkit-media--video-preview-queue nil)
+         (appkit-media-video-preview-concurrency 1)
+         (dir (make-temp-file "appkit-preview-queue" t))
+         (target (expand-file-name "poster" dir))
+         (source "https://example.invalid/clip.mp4")
+         processes sentinels partials delivered)
+    (unwind-protect
+        (cl-letf (((symbol-function 'executable-find) (lambda (_) "ffmpeg"))
+                  ((symbol-function 'processp) (lambda (p) (memq p processes)))
+                  ((symbol-function 'process-live-p) (lambda (_) t))
+                  ((symbol-function 'process-status) (lambda (_) 'run))
+                  ((symbol-function 'delete-process)
+                   (lambda (_)
+                     (should-not (appkit-task-queue-pending-p
+                                  appkit-media--video-preview-queue 'first))))
+                  ((symbol-function 'make-process)
+                   (lambda (&rest args)
+                     (push (car (last (plist-get args :command))) partials)
+                     (push (plist-get args :sentinel) sentinels)
+                     (car (push (make-symbol "process") processes))))
+                  ((symbol-function 'appkit-media-preview-image-from-file)
+                   (lambda (&rest _) (ert-fail "File-only job constructed an image"))))
+          (dolist (key '(first skipped last))
+            (appkit-media-start-video-preview
+             :key key :source source :cache-base target :file-only t
+             :callback (lambda (&rest args) (push args delivered))))
+          (should (= 1 (length processes)))
+          (appkit-media-cancel-video-preview 'skipped)
+          (appkit-media-cancel-video-preview 'first)
+          (should (= 2 (length processes)))
+          (should-not (file-exists-p (cadr partials)))
+          (with-temp-file (car partials) (insert "poster"))
+          (cl-letf (((symbol-function 'process-status) (lambda (_) 'exit))
+                    ((symbol-function 'process-exit-status) (lambda (_) 0)))
+            ;; A late completion from the cancelled job cannot affect the new file.
+            (funcall (cadr sentinels) (cadr processes) "finished")
+            (funcall (car sentinels) (car processes) "finished"))
+          (should-not (appkit-task-queue-pending-p appkit-media--video-preview-queue))
+          (should (equal delivered (list (list nil (concat target ".jpg")))))
+          (should (file-exists-p (concat target ".jpg")))
+          (should-not (file-exists-p (car partials))))
+      (when appkit-media--video-preview-queue
+        (appkit-task-queue-cancel appkit-media--video-preview-queue))
+      (delete-directory dir t))))
 
 (ert-deftest appkit-media-video-preview-extracts-one-frame-without-probe ()
-  (let ((appkit-media--video-preview-processes
-         (make-hash-table :test #'equal))
+  (let ((appkit-media--video-preview-queue nil)
         (buffer (generate-new-buffer " *appkit-video-poster-test*"))
         executable-queries
         command)
@@ -116,17 +130,18 @@
           (appkit-media-start-video-preview
            :key '(qq . "poster")
            :source "https://example.invalid/clip.mp4"
-           :cache-base "/tmp/appkit-poster-preview"
+           :cache-base (expand-file-name "appkit-poster-preview" temporary-file-directory)
            :callback #'ignore)
           (should (equal '("ffmpeg") executable-queries))
           (should (member "-frames:v" command))
           (should (string-suffix-p ".jpg" (car (last command))))
           (should-not (member "-filter_complex" command)))
+      (when appkit-media--video-preview-queue
+        (appkit-task-queue-cancel appkit-media--video-preview-queue))
       (when (buffer-live-p buffer) (kill-buffer buffer)))))
 
 (ert-deftest appkit-media-video-preview-immediate-exit-completes-once ()
-  (let* ((appkit-media--video-preview-processes
-          (make-hash-table :test #'equal))
+  (let* ((appkit-media--video-preview-queue nil)
          (directory (make-temp-file "appkit-video-race" t))
          (cache-base (expand-file-name "preview" directory))
          (buffer (generate-new-buffer " *appkit-video-race-test*"))
@@ -165,8 +180,7 @@
           (should (= 1 callback-count))
           (should (eq :preview-image callback-image))
           (should-not
-           (gethash '(disco . "instant")
-                    appkit-media--video-preview-processes)))
+           (appkit-task-queue-pending-p appkit-media--video-preview-queue)))
       (when (buffer-live-p buffer) (kill-buffer buffer))
       (when (file-directory-p directory) (delete-directory directory t)))))
 
@@ -183,8 +197,7 @@
                          appkit-media--video-decoration-cache)))))
 
 (ert-deftest appkit-media-video-preview-rejects-unsafe-input-protocols ()
-  (let ((appkit-media--video-preview-processes
-         (make-hash-table :test #'equal))
+  (let ((appkit-media--video-preview-queue nil)
         spawned
         callback-arguments)
     (cl-letf (((symbol-function 'executable-find)
@@ -210,8 +223,7 @@
         (should (equal '(nil nil) callback-arguments))
         (should-not spawned)
         (should-not
-         (gethash '(test . unsafe)
-                  appkit-media--video-preview-processes))))))
+         appkit-media--video-preview-queue)))))
 
 (provide 'appkit-media-video-test)
 

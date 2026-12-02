@@ -56,10 +56,11 @@
   queue)
 
 (defun appkit-task-queue-live-p (queue)
-  "Return non-nil for live QUEUE state.\nCallback queues additionally require their lifecycle owner to remain live."
+  "Return non-nil for live QUEUE state.\nAn owner-bound queue also requires its lifecycle owner to remain live."
   (and (appkit-task-queue-p queue)
        (appkit-task-queue--alive-p queue)
-       (or (appkit-task-queue--effect-p queue)
+       (or (null (appkit-task-queue--owner queue))
+           (appkit-task-queue--effect-p queue)
            (appkit-owner-live-p (appkit-task-queue--owner queue)))))
 
 (defun appkit-task-queue-owner (queue)
@@ -337,12 +338,12 @@ waiting."
       t)))
 
 (defun appkit-task-queue-create (owner limit)
-  "Create a bounded FIFO owned by live app or view OWNER.
+  "Create a bounded FIFO, optionally owned by a live app or view OWNER.
 
 LIMIT must be a positive integer.  Stopping OWNER closes the returned queue,
 cancels its active tasks, drops its waiting tasks, and makes stale completion
-callbacks inert."
-  (unless (appkit-owner-live-p owner)
+callbacks inert.  With nil OWNER, the caller manages the queue lifetime."
+  (unless (or (null owner) (appkit-owner-live-p owner))
     (error "Cannot create a task queue for a dead appkit owner"))
   (unless (and (integerp limit) (> limit 0))
     (error "Appkit task queue limit must be positive: %S" limit))
@@ -359,9 +360,10 @@ callbacks inert."
           :lifecycle-handle nil
           :alive-p t
           :pumping-p nil)))
-    (setf (appkit-task-queue--lifecycle-handle queue)
-          (appkit-register-handle
-           owner 'task-queue queue #'appkit-task-queue-cancel))
+    (when owner
+      (setf (appkit-task-queue--lifecycle-handle queue)
+            (appkit-register-handle
+             owner 'task-queue queue #'appkit-task-queue-cancel)))
     queue))
 
 (cl-defun appkit-task-queue-submit (queue key start &key finish)

@@ -20,16 +20,15 @@
 (require 'svg nil t)
 (require 'appkit-media-image)
 (require 'appkit-media-resource)
+(require 'appkit-task-queue)
 
-(cl-defstruct (appkit-media--video-preview-job
-               (:constructor appkit-media--video-preview-job-create))
-  process
-  target-file
-  done-p)
+(defcustom appkit-media-video-preview-concurrency 2
+  "Maximum number of simultaneous ffmpeg poster extractions."
+  :type 'natnum
+  :group 'appkit-media)
 
-(defvar appkit-media--video-preview-processes
-  (make-hash-table :test #'equal)
-  "Active video preview jobs keyed by an application-owned opaque key.")
+(defvar appkit-media--video-preview-queue nil
+  "Process-wide queue of active and waiting poster extractions.")
 
 (defvar appkit-media--video-decoration-cache
   (make-hash-table :test #'equal)
@@ -45,120 +44,94 @@
           appkit-media-preview-max-height))
 
 (defun appkit-media-cancel-video-preview (key)
-  "Cancel the active video preview owned by opaque KEY, if any."
-  (when-let* ((job (gethash key appkit-media--video-preview-processes)))
-    (remhash key appkit-media--video-preview-processes)
-    (setf (appkit-media--video-preview-job-done-p job) t)
-    (let ((process (appkit-media--video-preview-job-process job))
-          (target-file (appkit-media--video-preview-job-target-file job)))
-      (when (and (processp process) (process-live-p process))
-        (delete-process process))
-      (when (and (processp process)
-                 (buffer-live-p (process-buffer process)))
-        (kill-buffer (process-buffer process)))
-      (when (and (stringp target-file) (file-exists-p target-file))
-        (ignore-errors (delete-file target-file))))
-    t))
-
-(defun appkit-media--delete-video-preview-files (cache-base)
-  "Delete generated video preview files rooted at CACHE-BASE."
-  (let ((file (concat cache-base ".jpg")))
-    (when (file-exists-p file)
-      (ignore-errors (delete-file file)))))
+  "Cancel the active or waiting video preview owned by opaque KEY, if any."
+  (and appkit-media--video-preview-queue
+       (appkit-task-queue-cancel-key appkit-media--video-preview-queue key)))
 
 (cl-defun appkit-media-start-video-preview
-    (&key key source preview-source cache-base callback)
-  "Create a static JPG video poster asynchronously.
+    (&key key source preview-source cache-base callback file-only)
+  "Enqueue a static JPG video poster for asynchronous extraction.
 
-KEY is an application-namespaced opaque job identity.  SOURCE is the playable
-file or URL.  PREVIEW-SOURCE optionally supplies a cheaper poster input.
-CACHE-BASE is the output path without an extension.  CALLBACK receives IMAGE
-and its TARGET-FILE, or two nil values when extraction fails."
+KEY is an application-namespaced opaque identity.  A new submission replaces
+any previous job with the same key.  SOURCE is a playable file or URL.
+PREVIEW-SOURCE optionally supplies a cheaper poster input.  CACHE-BASE is
+the output path without an extension.  CALLBACK receives IMAGE and its
+TARGET-FILE, or two nil values on failure.  With FILE-ONLY, skip image
+construction and pass nil and the completed filename on success.
+Return the process when started immediately, or KEY when queued."
   (unless (functionp callback)
     (error "Video preview callback must be callable"))
   (unless (and key (stringp cache-base) (not (string-empty-p cache-base)))
     (error "Video preview requires key and cache-base"))
   (appkit-media-cancel-video-preview key)
-  (let* ((ffmpeg (executable-find "ffmpeg"))
-         (static-source
-          (if (appkit-media--local-or-https-source-p preview-source)
-              preview-source
-            source)))
-    (if (or (not ffmpeg)
-            (not (appkit-media--local-or-https-source-p static-source)))
+  (let ((ffmpeg (executable-find "ffmpeg"))
+        (input (if (appkit-media--local-or-https-source-p preview-source)
+                   preview-source source)))
+    (if (not (and ffmpeg (appkit-media--local-or-https-source-p input)))
         (funcall callback nil nil)
-      (let* ((target-file (concat cache-base ".jpg"))
-             (command
-              (list ffmpeg
-                    "-nostdin" "-y" "-loglevel" "error"
-                    "-protocol_whitelist"
-                    appkit-media--video-input-protocols
-                    "-i" static-source
-                    "-vf"
-                    (concat "thumbnail=24,scale=960:-2:"
-                            "force_original_aspect_ratio=decrease")
-                    "-frames:v" "1" target-file))
-             (buffer (generate-new-buffer " *appkit-media-video-preview*"))
-             (job (appkit-media--video-preview-job-create :target-file target-file)))
-        (appkit-media--delete-video-preview-files cache-base)
-        (make-directory (or (file-name-directory target-file)
-                            default-directory)
-                        t)
-        ;; Register the job before process creation.  A very short process may
-        ;; invoke its sentinel before MAKE-PROCESS returns.
-        (puthash key job appkit-media--video-preview-processes)
+      (let* ((limit (max 1 appkit-media-video-preview-concurrency))
+             (target (concat cache-base ".jpg"))
+             (destination (expand-file-name target))
+             ;; A waiting job may start in a different buffer.
+             (input (if (appkit-media--https-url-p input) input
+                      (expand-file-name input)))
+             process partial buffer)
+        (if appkit-media--video-preview-queue
+            (appkit-task-queue-set-limit appkit-media--video-preview-queue limit)
+          (setq appkit-media--video-preview-queue
+                (appkit-task-queue-create nil limit)))
         (cl-labels
-            ((finish (process)
-               (unless (appkit-media--video-preview-job-done-p job)
-                 (setf (appkit-media--video-preview-job-done-p job) t)
-                 (let ((current-p
-                        (eq job
-                            (gethash key
-                                     appkit-media--video-preview-processes))))
-                   (when current-p
-                     (remhash key appkit-media--video-preview-processes))
-                   (unwind-protect
-                       (when current-p
-                         (if (and (= (process-exit-status process) 0)
-                                  (file-exists-p target-file))
-                             (funcall
-                              callback
-                              (appkit-media-preview-image-from-file target-file)
-                              target-file)
-                           (when (file-exists-p target-file)
-                             (ignore-errors (delete-file target-file)))
-                           (funcall callback nil nil)))
-                     (when (buffer-live-p (process-buffer process))
-                       (kill-buffer (process-buffer process))))))))
-          (condition-case error-data
-              (let ((process
-                     (make-process
-                      :name (format "appkit-media-video-preview-%s"
-                                    (substring
-                                     (md5 (format "%s" key)) 0 8))
-                      :buffer buffer
-                      :command command
-                      :noquery t
-                      :sentinel
-                      (lambda (process _event)
-                        (when (memq (process-status process) '(exit signal))
-                          (finish process))))))
-                (setf (appkit-media--video-preview-job-process job) process)
-                ;; Cover process implementations that finish during creation
-                ;; without delivering the sentinel until a later event cycle.
-                (when (memq (process-status process) '(exit signal))
-                  (finish process))
-                process)
-            (error
-             (when (eq job
-                       (gethash key appkit-media--video-preview-processes))
-               (remhash key appkit-media--video-preview-processes))
-             (setf (appkit-media--video-preview-job-done-p job) t)
-             (when (buffer-live-p buffer)
-               (kill-buffer buffer))
-             (when (file-exists-p target-file)
-               (ignore-errors (delete-file target-file)))
-             (signal (car error-data) (cdr error-data)))))))))
+            ((clean ()
+               (when (buffer-live-p buffer) (kill-buffer buffer))
+               (when partial (ignore-errors (delete-file partial))))
+             (cancel ()
+               (unwind-protect
+                   (when (and (processp process) (process-live-p process))
+                     (delete-process process))
+                 (clean))))
+          (appkit-task-queue-submit
+           appkit-media--video-preview-queue key
+           (lambda (complete)
+             (condition-case err
+                 (progn
+                   (make-directory (file-name-directory destination) t)
+                   (setq partial (make-temp-file (concat destination ".") nil ".jpg")
+                         buffer (generate-new-buffer " *appkit-media-video-preview*")
+                         process
+                         (make-process
+                          :name (format "appkit-media-preview-%s"
+                                        (substring (md5 (format "%s" key)) 0 8))
+                          :buffer buffer :noquery t
+                          :command
+                          (list ffmpeg "-nostdin" "-y" "-loglevel" "error"
+                                "-protocol_whitelist" appkit-media--video-input-protocols
+                                "-i" input "-vf"
+                                (concat "thumbnail=24,scale=960:-2:"
+                                        "force_original_aspect_ratio=decrease")
+                                "-frames:v" "1" partial)
+                          :sentinel
+                          (lambda (proc _event)
+                            (when (memq (process-status proc) '(exit signal))
+                              (funcall complete (zerop (process-exit-status proc)))))))
+                   ;; Some implementations finish before returning the process.
+                   (when (memq (process-status process) '(exit signal))
+                     (funcall complete (zerop (process-exit-status process))))
+                   #'cancel)
+               (error (clean) (funcall complete nil) nil)
+               (quit (clean) (signal (car err) (cdr err)))))
+           :finish
+           (lambda (success)
+             (unwind-protect
+                 (if (and success (file-regular-p partial)
+                          (> (file-attribute-size (file-attributes partial)) 0)
+                          (ignore-errors (rename-file partial destination t) t))
+                     (funcall callback
+                              (unless file-only
+                                (appkit-media-preview-image-from-file destination))
+                              target)
+                   (funcall callback nil nil))
+               (clean)))))
+        (or process key)))))
 
 (defun appkit-media--video-preview-image-source (image)
   "Return an SVG-embeddable source plist for IMAGE."
