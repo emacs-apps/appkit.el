@@ -599,19 +599,21 @@ The first completion wakes the App; later completions share that wake."
             (with-current-buffer (appkit-surface-buffer surface)
               (funcall mapper (nreverse keys)))))))))
 
+(defun appkit-resource-app-state (app key)
+  "Return the state of KEY in APP's resource coordinator, or nil if released.
+Renderers should use `appkit-resource-state' for their Surface's interests."
+  (when-let* ((coordinator (appkit-app-resource-coordinator app))
+              (entry (gethash key (appkit-resource--coordinator-entries coordinator))))
+    (appkit-resource--entry-state entry)))
+
 (defun appkit-resource-state (surface key)
   "Return presentation resource state for SURFACE and KEY, or nil."
   (when (appkit-surface-live-p surface)
-    (let* ((app (appkit-surface-app surface))
-           (coordinator (and app (appkit-app-resource-coordinator app)))
-           (table (and coordinator
-                       (appkit-resource--surface-interests
-                        coordinator surface)))
-           (entry (and table (gethash key table)
-                       (gethash key
-                                (appkit-resource--coordinator-entries
-                                 coordinator)))))
-      (and entry (appkit-resource--entry-state entry)))))
+    (when-let* ((app (appkit-surface-app surface))
+                (coordinator (appkit-app-resource-coordinator app))
+                (table (appkit-resource--surface-interests coordinator surface))
+                ((gethash key table)))
+      (appkit-resource-app-state app key))))
 
 (defun appkit-resource--validate-interest-update (update)
   "Return validated resource interest UPDATE."
