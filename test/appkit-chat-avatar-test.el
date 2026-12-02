@@ -12,7 +12,7 @@
 
 (ert-deftest appkit-chat-avatar-placeholder-reserves-loaded-image-width ()
   (cl-letf (((symbol-function 'appkit-geometry-column-pixel-width)
-             (lambda () 8)))
+             (lambda (&optional _window) 8)))
     (let ((prefixes
            (appkit-chat-avatar-prefixes nil "A" :pixel-size 32)))
       (should (equal (plist-get prefixes :header) "A    "))
@@ -23,7 +23,7 @@
   (cl-letf (((symbol-function 'image-size)
              (lambda (&rest _args) (cons 32 32)))
             ((symbol-function 'appkit-geometry-column-pixel-width)
-             (lambda () 8))
+             (lambda (&optional _window) 8))
             ((symbol-function 'display-graphic-p)
              (lambda (&optional _frame) t)))
     (let* ((prefixes
@@ -57,7 +57,7 @@
               ((symbol-function 'image-type-available-p) (lambda (_type) t))
               ((symbol-function 'image-size) (lambda (&rest _) (cl-incf calls) '(32 . 32)))
               ((symbol-function 'appkit-geometry-default-line-pixel-height) (lambda () line-height))
-              ((symbol-function 'appkit-geometry-column-pixel-width) (lambda () 8)))
+              ((symbol-function 'appkit-geometry-column-pixel-width) (lambda (&optional _window) 8)))
       (let ((prefixes (appkit-chat-avatar-prefixes avatar "A" :pixel-size 24 :resize t)))
         (should (equal '(slice 0 12 1.0 12)
                        (car (get-text-property 0 'display (plist-get prefixes :first-body))))))
@@ -88,7 +88,7 @@
         (calls 0))
     (cl-letf (((symbol-function 'image-size) (lambda (&rest _) (cl-incf calls) '(48 . 35)))
               ((symbol-function 'appkit-geometry-default-line-pixel-height) (lambda (&rest _) 20))
-              ((symbol-function 'appkit-geometry-column-pixel-width) (lambda () 8)))
+              ((symbol-function 'appkit-geometry-column-pixel-width) (lambda (&optional _window) 8)))
       (let* ((prefixes (appkit-chat-avatar-prefixes avatar "A"))
              (header (plist-get prefixes :header))
              (body (plist-get prefixes :first-body)))
@@ -162,7 +162,7 @@
   (cl-letf (((symbol-function 'image-size)
              (lambda (&rest _args) (cons 60 60)))
             ((symbol-function 'appkit-geometry-column-pixel-width)
-             (lambda () 13)))
+             (lambda (&optional _window) 13)))
     (should (= 5
                (appkit-chat-avatar-image-char-width
                 '(image :type png :data "avatar"))))))

@@ -657,7 +657,7 @@
 (ert-deftest appkit-media-preview-height-ignores-remapped-line-height ()
   "A larger current line must not reduce the default-scale row count."
   (cl-letf (((symbol-function 'appkit-geometry-column-pixel-width)
-             (lambda () 10))
+             (lambda (&optional _window) 10))
             ((symbol-function 'appkit-geometry-base-line-pixel-height)
              (lambda () 20))
             ((symbol-function 'appkit-geometry-default-line-pixel-height)
@@ -673,7 +673,7 @@
     (cl-letf (((symbol-function 'appkit-media-image-probe)
                (lambda (&rest _) '(:type png :width 800 :height 400)))
               ((symbol-function 'appkit-geometry-column-pixel-width)
-               (lambda () 10))
+               (lambda (&optional _window) 10))
               ((symbol-function 'appkit-geometry-base-line-pixel-height)
                (lambda () 20))
               ((symbol-function 'appkit-geometry-default-line-pixel-height)

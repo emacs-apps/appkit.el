@@ -377,6 +377,7 @@
                  (lambda (candidate) (eq candidate window)))
                 ((symbol-function 'window-buffer)
                  (lambda (_window) buffer))
+                ((symbol-function 'window-line-height) #'ignore)
                 ((symbol-function 'window-end)
                  (lambda (_window update)
                    (should update)
