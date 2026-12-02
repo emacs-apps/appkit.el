@@ -252,19 +252,35 @@ close their inline before the reap below decides between park and close."
                 (get-buffer-window-list
                  (appkit-media-inline-host-buffer host) nil t))))
 
+(defconst appkit-media--inline-dimensions '(:width :height :max-width :max-height))
+
+(defun appkit-media--inline-relative-geometry (poster)
+  "Return POSTER's properties when its display size depends on the font."
+  (let ((properties (cdr poster)))
+    (when (cl-some (lambda (key) (memq (cdr-safe (plist-get properties key)) '(ch cw)))
+                   appkit-media--inline-dimensions)
+      properties)))
+
 (defun appkit-media--inline-show-canvas (host _inline canvas)
   "Display CANVAS through HOST's overlays without changing source text."
   (when (appkit-media-inline-host-live-p host)
     (with-current-buffer (appkit-media-inline-host-buffer host)
-      (when-let* ((thumbnail (appkit-media--inline-thumbnail host))
-                  ((eq (plist-get (cdr canvas) :type) 'canvas)))
-        ;; Preserve authored aspect and line-relative sizing for live canvases
-        ;; and refreshed frozen posters alike.
-        (plist-put (cdr canvas) :width
-                   (cons (/ (float (appkit-media--thumbnail-width thumbnail))
-                            (appkit-media--thumbnail-height thumbnail)) 'ch))
-        (plist-put (cdr canvas) :height '(1 . ch))
-        (plist-put (cdr canvas) :scale 1.0))
+      (when-let* (((eq (plist-get (cdr canvas) :type) 'canvas))
+                  ((not (appkit-media-inline-host-track host)))
+                  (poster (appkit-media--inline-poster host))
+                  ((not (eq canvas poster))))
+        ;; A fixed-size poster already fits the target's pixel store.
+        ;; A font-sized poster must keep its display units during playback.
+        (let ((geometry (appkit-media--inline-relative-geometry poster)))
+          (dolist (key appkit-media--inline-dimensions)
+            (if-let* ((value (plist-get geometry key)))
+                (setf (plist-get (cdr canvas) key) value)
+              (cl-remf (cdr canvas) key)))
+          ;; Without an explicit size, the pixel store already includes :scale.
+          (setf (plist-get (cdr canvas) :scale)
+                (or (and (or (plist-get geometry :width) (plist-get geometry :height))
+                         (plist-get geometry :scale))
+                    1.0))))
       (dolist (overlay (appkit-media-inline-host-overlays host))
         (let ((display (get-text-property (overlay-start overlay) 'display)))
           (overlay-put
@@ -369,6 +385,19 @@ proof of new content nor proof of the same content."
       (appkit-media--image-poster
        (appkit-media--occurrence-image (appkit-media-inline-host-occurrence host))))))
 
+(defun appkit-media--inline-poster-pixel-size (poster frame line)
+  "Measure POSTER on FRAME with the current buffer's line height LINE."
+  ;; `image-size' resolves ch/cw against FRAME's unremapped default font.
+  ;; Resolve those dimensions as redisplay would, leaving the poster intact.
+  (when-let* ((geometry (appkit-media--inline-relative-geometry poster)))
+    (setq poster (cons 'image (copy-sequence geometry)))
+    (dolist (key appkit-media--inline-dimensions)
+      (pcase (plist-get geometry key)
+        (`(,n . ch) (setf (plist-get (cdr poster) key) (ceiling (* n line))))
+        (`(,n . cw) (setf (plist-get (cdr poster) key)
+                          (ceiling (* n (appkit-media--char-pixel-width))))))))
+  (image-size poster t frame))
+
 (defun appkit-media--inline-display-size (host poster &optional intrinsic)
   "Measure HOST's POSTER in current displayed pixels.
 INTRINSIC supplies a composite scene's authored width and height.  Its
@@ -390,7 +419,7 @@ aspect follows the same display height used by ordinary image occurrences."
            (intrinsic
             (let ((height (or display-height (cdr intrinsic))))
               (cons (* height (/ (float (car intrinsic)) (cdr intrinsic))) height)))
-           (t (or (ignore-errors (image-size poster t frame))
+           (t (or (ignore-errors (appkit-media--inline-poster-pixel-size poster frame line))
                   (cons (let ((width (plist-get (cdr poster) :width)))
                           (and (numberp width) width))
                         display-height))))))

@@ -177,6 +177,11 @@
           (setq visibility t visible-start (point-max))
           (should-not (appkit-media--inline-visible-p host)))))))
 
+(defconst appkit-media-inline-test--png
+  (base64-decode-string
+   "iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAADUlEQVR4nGP4zwAE/wEHAAH/4iOeWQAAAABJRU5ErkJggg==")
+  "A 2×1 PNG for the native viewport geometry tests.")
+
 (ert-deftest appkit-media-inline-target-tracks-scaled-poster-geometry ()
   "Text-scaled slices and their native viewport retain the same aspect."
   (skip-unless (and (display-graphic-p)
@@ -189,8 +194,7 @@
         (progn
           (let ((coding-system-for-write 'no-conversion))
             (write-region
-             (base64-decode-string
-              "iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAADUlEQVR4nGP4zwAE/wEHAAH/4iOeWQAAAABJRU5ErkJggg==")
+             appkit-media-inline-test--png
              nil file nil 'silent))
           (save-window-excursion
             (with-temp-buffer
@@ -229,6 +233,49 @@
                          '(128 . 64)))))))
       (dolist (player (copy-sequence video--players))
         (unless (memq player original-players) (video-player-close player)))
+      (delete-file file))))
+
+(ert-deftest appkit-media-inline-unsliced-animation-follows-buffer-zoom ()
+  (skip-unless (and (display-graphic-p) (image-type-available-p 'canvas)
+                    (image-type-available-p 'png)))
+  (let ((file (make-temp-file "appkit-inline-zoom-" nil ".png" appkit-media-inline-test--png)))
+    (unwind-protect
+        (save-window-excursion
+          (with-temp-buffer
+            (switch-to-buffer (current-buffer))
+            (text-scale-set 2)
+            (let* ((poster (create-image file 'png nil :height '(0.8 . ch) :scale 1.0))
+                   (image (appkit-media-image-with-resource
+                           poster (appkit-media-resource-create :file file)
+                           :animated t :autoplay nil))
+                   (original (copy-tree image)))
+              ;; The first glyph stays static, providing Emacs's actual glyph
+              ;; size in the same window and face as the playing occurrence.
+              (insert (appkit-media-image-display-string poster "x") "\n")
+              (let* ((start (point))
+                     (host (appkit-media-inline-test--insert image))
+                     (inline (appkit-media-video-inline-inline
+                              (appkit-media--inline-ensure host))))
+                (cl-flet ((pixels (position)
+                            (posn-object-width-height (posn-at-point position))))
+                  (redisplay t)
+                  (should (equal (pixels 1) (pixels start)))
+                  (video-inline-prepare inline)
+                  (let* ((target (video-inline-target inline))
+                         (canvas (video-target-canvas target)))
+                    ;; Deliver the native first-frame callback synchronously.
+                    (funcall (video-target-present-function target) target)
+                    (dolist (scale '(2 -2 0 3))
+                      (text-scale-set scale)
+                      (redisplay t)
+                      (let ((size (pixels 1)))
+                        (should (eq canvas (posn-image (posn-at-point start))))
+                        (should (equal size (pixels start)))
+                        (appkit-media--inline-placed host)
+                        (should (equal size (cons (video-target-width target)
+                                                  (video-target-height target))))
+                        (should (eq canvas (video-target-canvas target))))))
+                  (should (equal image original)))))))
       (delete-file file))))
 
 (ert-deftest appkit-media-inline-adjacent-edits-preserve-exact-ownership ()
