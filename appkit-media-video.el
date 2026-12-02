@@ -30,9 +30,9 @@
 (defvar appkit-media--video-preview-queue nil
   "Process-wide queue of active and waiting poster extractions.")
 
-(defvar appkit-media--video-decoration-cache
-  (make-hash-table :test #'equal)
-  "Static video preview images keyed by namespace and source identity.")
+(defvar appkit-media--decoration-cache
+  (make-hash-table :test #'equal :weakness 'value)
+  "SVG strings shared by live decorated image descriptors.")
 
 (defconst appkit-media--video-input-protocols "file,https,tls,tcp"
   "FFmpeg protocols allowed while extracting media previews.")
@@ -73,7 +73,7 @@ Return the process when started immediately, or KEY when queued."
              (target (concat cache-base ".jpg"))
              (destination (expand-file-name target))
              ;; A waiting job may start in a different buffer.
-             (input (if (appkit-media--https-url-p input) input
+             (input (if (appkit-media-https-url-p input) input
                       (expand-file-name input)))
              process partial buffer)
         (if appkit-media--video-preview-queue
@@ -133,118 +133,103 @@ Return the process when started immediately, or KEY when queued."
                (clean)))))
         (or process key)))))
 
-(defun appkit-media--video-preview-image-source (image)
-  "Return an SVG-embeddable source plist for IMAGE."
-  (let* ((properties (cdr-safe image))
-         (file (plist-get properties :file))
-         (data (plist-get properties :data))
-         (type (plist-get properties :type))
-         (mime (cond
-                ((and (stringp file) (file-exists-p file))
-                 (appkit-media-image-mime-type file))
-                ((eq type 'svg) "image/svg+xml")
-                ((eq type 'png) "image/png")
-                ((memq type '(jpeg jpg)) "image/jpeg")
-                ((eq type 'gif) "image/gif")
-                ((eq type 'webp) "image/webp"))))
-    (cond
-     ((and (stringp file) mime)
-      (list :source file :data-p nil :mime mime))
-     ((and (stringp data) mime)
-      (list :source data :data-p t :mime mime)))))
-
-(defun appkit-media--video-preview-display-properties (image)
-  "Return safe display properties copied from IMAGE."
-  (let* ((properties (cdr-safe image))
-         (slices (or (plist-get properties :appkit-media-nslices)
-                     (appkit-media-image-slice-count image)))
-         result)
-    (dolist (property '(:height :width :max-width :scale :ascent :mask
-                        :appkit-media-preview-size
-                        :appkit-media-playback))
-      (when-let* ((value (plist-get properties property)))
-        (setq result (plist-put result property value))))
-    (plist-put result :appkit-media-nslices slices)))
-
-(defun appkit-media--svg-to-image (svg properties)
-  "Create an image object from SVG using PROPERTIES."
-  (let ((data (with-temp-buffer
-                (insert "<?xml version=\"1.0\" encoding=\"UTF-8\"?>")
-                (svg-print svg)
-                (buffer-string))))
-    (apply #'create-image data 'svg t properties)))
-
-(defun appkit-media-clear-video-decoration-cache (&optional namespace)
+(defun appkit-media-clear-decoration-cache (&optional namespace)
   "Clear decorated video previews owned by NAMESPACE.
 
 When NAMESPACE is nil, clear every decorated preview."
   (if (null namespace)
-      (clrhash appkit-media--video-decoration-cache)
+      (clrhash appkit-media--decoration-cache)
     (let (keys)
       (maphash
        (lambda (key _image)
          (when (equal namespace (car-safe key))
            (push key keys)))
-       appkit-media--video-decoration-cache)
+       appkit-media--decoration-cache)
       (dolist (key keys)
-        (remhash key appkit-media--video-decoration-cache)))))
+        (remhash key appkit-media--decoration-cache)))))
 
-(defun appkit-media--video-preview-source-identity (properties image)
-  "Return cache identity for image PROPERTIES and IMAGE."
-  (let ((file (plist-get properties :file)))
-    (if (and (stringp file) (file-exists-p file))
-        (let ((attributes (file-attributes file)))
-          (list file
-                (file-attribute-modification-time attributes)
-                (file-attribute-size attributes)))
-      (or (plist-get properties :data) image))))
+(defun appkit-media--decoration-source-key (properties)
+  "Return the versioned file or typed image data in PROPERTIES."
+  (if-let* ((file (plist-get properties :file)))
+      (when-let* ((path (expand-file-name file))
+                  (attrs (file-attributes path)))
+        (list 'file path (file-attribute-modification-time attrs)
+              (file-attribute-size attrs)))
+    (when-let* ((data (plist-get properties :data)))
+      (list 'data data (plist-get properties :type)))))
 
-(defun appkit-media-video-preview-display-image (image &optional namespace)
-  "Return static IMAGE decorated with a play marker.
+(defun appkit-media--decoration-svg (image source size filter overlay dim play-icon)
+  "Render IMAGE from SOURCE at SIZE with FILTER, OVERLAY, DIM and PLAY-ICON."
+  (let* ((file-p (eq (car source) 'file))
+         (input (cadr source))
+         (mime (if file-p (appkit-media-image-mime-type input)
+                 (appkit-media-image-type-mime (nth 2 source))))
+         (size (or size (ignore-errors (image-size image t (selected-frame))))))
+    (when (and mime size)
+      (let* ((width (max 1 (round (car size))))
+             (height (max 1 (round (cdr size))))
+             (svg (svg-create width height))
+             (ref (and filter (funcall filter svg width height))))
+        (apply #'svg-embed svg input mime (not file-p)
+               :x 0 :y 0 :width width :height height
+               (and ref (list :filter ref)))
+        (when (and (numberp dim) (> dim 0))
+          (svg-rectangle svg 0 0 width height :fill "#000000" :fill-opacity dim))
+        (when play-icon (appkit-media-append-video-play-icon svg width height))
+        (when overlay (funcall overlay svg width height))
+        (with-temp-buffer (svg-print svg) (buffer-string))))))
 
-NAMESPACE owns the cached decoration and supports targeted eviction.
-Cache lookup precedes image decoding and SVG source embedding.
-Original-resource playback metadata survives this poster-only decoration."
-  (when (and image
-             (image-type-available-p 'svg)
-             (fboundp 'svg-create)
-             (fboundp 'svg-embed)
-             (fboundp 'svg-print))
-    (let* ((properties (cdr-safe image))
-           (cache-key
-            (list namespace
-                  (appkit-media--video-preview-source-identity
-                   properties image)
-                  (appkit-media--char-pixel-width)
-                  (appkit-media--char-pixel-height)
-                  properties
-                  appkit-media-video-play-icon-radius-divisor
-                  appkit-media-video-play-icon-circle-opacity
-                  appkit-media-video-play-icon-triangle-opacity)))
-      (or (gethash cache-key appkit-media--video-decoration-cache)
-          (when-let* ((display-size
-                       (ignore-errors
-                         (image-size image t (selected-frame))))
-                      (source
-                       (appkit-media--video-preview-image-source image)))
-            (let* ((width (max 1 (round (car display-size))))
-                   (height (max 1 (round (cdr display-size))))
-                   (svg (svg-create width height)))
-              (svg-embed svg
-                         (plist-get source :source)
-                         (plist-get source :mime)
-                         (plist-get source :data-p)
-                         :x 0 :y 0 :width width :height height)
-              (appkit-media-append-video-play-icon svg width height)
-              (let ((decorated
-                     (appkit-media--svg-to-image
-                      svg
-                      (appkit-media--video-preview-display-properties
-                       image))))
-                (when (appkit-media-image-object-valid-p decorated)
-                  (puthash (copy-tree cache-key) decorated
-                           appkit-media--video-decoration-cache)
-                  decorated))))))))
+(cl-defun appkit-media-decorate-preview-image
+    (image &key namespace play-icon dim-opacity filter-function
+           overlay-function style-key poster-only)
+  "Return a fresh descriptor displaying IMAGE with SVG decoration.
+NAMESPACE scopes cache eviction.  PLAY-ICON draws the shared video marker.
+DIM-OPACITY darkens the embedded source.  FILTER-FUNCTION receives SVG, WIDTH
+and HEIGHT before embedding, and returns an SVG filter reference.
+OVERLAY-FUNCTION receives the same arguments after embedding.  STYLE-KEY
+identifies the appearance of these functions; omit it to disable their cache.
+POSTER-ONLY drops playback and slot metadata, e.g. for an unrevealed spoiler."
+  (when-let* (((eq (car-safe image) 'image))
+              ((image-type-available-p 'svg))
+              ((fboundp 'svg-embed))
+              (props (cdr image))
+              (source (appkit-media--decoration-source-key props)))
+    (let* ((fitted (plist-get props :appkit-media-preview-size))
+           (size (and fitted (appkit-media-preview-display-size fitted)))
+           ;; External descriptors may have no fitted dimensions.  Look up
+           ;; their geometry inputs before asking Emacs to measure on a miss.
+           (geometry (or size
+                         (list 'measure
+                               (mapcar (lambda (p) (plist-get props p))
+                                       '(:height :width :max-height :max-width
+                                         :scale :rotation :crop :margin :relief
+                                         :index))
+                               (appkit-geometry-column-pixel-width)
+                               (appkit-geometry-default-line-pixel-height)
+                               (image-compute-scaling-factor))))
+           (key (and (or style-key (not (or filter-function overlay-function)))
+                     (list namespace source geometry style-key dim-opacity
+                           (and play-icon
+                                (list appkit-media-video-play-icon-radius-divisor
+                                      appkit-media-video-play-icon-circle-opacity
+                                      appkit-media-video-play-icon-triangle-opacity)))))
+           (data (or (and key (gethash key appkit-media--decoration-cache))
+                     (when-let* ((svg (appkit-media--decoration-svg
+                                       image source size filter-function
+                                       overlay-function dim-opacity play-icon)))
+                       (when key (puthash key svg appkit-media--decoration-cache))
+                       svg))))
+      (when data
+        (let (display)
+          (dolist (p '(:height :width :max-height :max-width :scale :ascent :mask
+                       :appkit-media-preview-size :appkit-media-nslices))
+            (when (plist-member props p)
+              (setq display (plist-put display p (plist-get props p)))))
+          (unless poster-only
+            (dolist (p '(:appkit-media-playback :appkit-media-slot-key))
+              (when (plist-member props p)
+                (setq display (plist-put display p (plist-get props p))))))
+          (apply #'create-image data 'svg t display))))))
 
 (provide 'appkit-media-video)
 

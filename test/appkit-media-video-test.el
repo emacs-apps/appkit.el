@@ -184,17 +184,49 @@
       (when (buffer-live-p buffer) (kill-buffer buffer))
       (when (file-directory-p directory) (delete-directory directory t)))))
 
+(ert-deftest appkit-media-video-decoration-shares-artwork-across-playback-slots ()
+  (let* ((appkit-media--decoration-cache (make-hash-table :test #'equal))
+         (file (make-temp-file "appkit-poster" nil ".svg"
+                               "<svg xmlns='http://www.w3.org/2000/svg'/>"))
+         (size '(80 . 40))
+         (template (list 'image :type 'svg :file file :appkit-media-preview-size size))
+         (embed (symbol-function 'svg-embed))
+         (count 0))
+    (unwind-protect
+        (cl-letf (((symbol-function 'image-type-available-p) (lambda (_) t))
+                  ((symbol-function 'image-size)
+                   (lambda (&rest _) (ert-fail "Measured a prepared poster")))
+                  ((symbol-function 'svg-embed)
+                   (lambda (&rest args) (cl-incf count) (apply embed args))))
+          (let* ((first (appkit-media-decorate-preview-image
+                         (append template '(:appkit-media-playback first
+                                            :appkit-media-slot-key one))
+                         :namespace 'preview :play-icon t))
+                 (second (appkit-media-decorate-preview-image
+                          (append template '(:appkit-media-playback second
+                                             :appkit-media-slot-key two))
+                          :namespace 'preview :play-icon t)))
+            (should (= 1 count))
+            (should (eq (plist-get (cdr first) :data) (plist-get (cdr second) :data)))
+            (should (eq 'second (plist-get (cdr second) :appkit-media-playback)))
+            (should (eq 'one (plist-get (cdr first) :appkit-media-slot-key)))
+            (should (eq 'two (plist-get (cdr second) :appkit-media-slot-key)))
+            (with-temp-file file (insert "<svg xmlns='http://www.w3.org/2000/svg'> </svg>"))
+            (should (appkit-media-decorate-preview-image template :namespace 'preview :play-icon t))
+            (should (= 2 count))))
+      (delete-file file))))
+
 (ert-deftest appkit-media-video-decoration-cache-is-namespaced ()
-  (let ((appkit-media--video-decoration-cache
+  (let ((appkit-media--decoration-cache
          (make-hash-table :test #'equal)))
-    (puthash '(qq source) :qq appkit-media--video-decoration-cache)
-    (puthash '(disco source) :disco appkit-media--video-decoration-cache)
-    (appkit-media-clear-video-decoration-cache 'qq)
+    (puthash '(qq source) :qq appkit-media--decoration-cache)
+    (puthash '(disco source) :disco appkit-media--decoration-cache)
+    (appkit-media-clear-decoration-cache 'qq)
     (should-not (gethash '(qq source)
-                         appkit-media--video-decoration-cache))
+                         appkit-media--decoration-cache))
     (should (eq :disco
                 (gethash '(disco source)
-                         appkit-media--video-decoration-cache)))))
+                         appkit-media--decoration-cache)))))
 
 (ert-deftest appkit-media-video-preview-rejects-unsafe-input-protocols ()
   (let ((appkit-media--video-preview-queue nil)
