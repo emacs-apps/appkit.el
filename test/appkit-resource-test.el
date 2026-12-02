@@ -467,8 +467,10 @@
         (puthash key acquisition (appkit-resource--broker-acquisitions broker))
         (puthash key entry (appkit-resource--coordinator-entries coordinator))))
     (cl-letf (((symbol-function 'display-warning) #'ignore))
-      (should-error (appkit-resource--release-uninterested coordinator)
-                    :type 'error))
+      (let ((releases (appkit-resource--retiring-entries
+                       coordinator (appkit-resource--interested-keys coordinator))))
+        (should-error (appkit-resource--replace-entries coordinator releases nil)
+                      :type 'error)))
     (should (= 2 cancellations))
     (should (= 0 (hash-table-count
                   (appkit-resource--coordinator-entries coordinator))))
@@ -739,7 +741,7 @@
           (when app (appkit-app-close app)))))))
 
 (ert-deftest appkit-resource-presentation-follows-the-last-visible-consumer ()
-  "Repeated rows and two Surfaces share one image per size until the App closes."
+  "Repeated rows share one image per size until the last Surface detaches."
   (let ((starts 0) (decodes 0) released images app surfaces)
     (let* ((loader
             (lambda (_context _input success _failure)
@@ -806,7 +808,7 @@
             (appkit-surface-stop (car surfaces))
             (should-not released)
             (appkit-surface-stop (cadr surfaces))
-            (should-not released)
+            (should (= (length released) 2))
             (appkit-app-close (prog1 app (setq app nil)))
             (should (= (length released) 2)))
         (dolist (surface surfaces)
@@ -880,37 +882,107 @@
   (when-let* ((state (appkit-resource-state surface key)))
     (appkit-resource-state-status state)))
 
-(ert-deftest appkit-resource-idle-entry-returns-without-acquiring-again ()
-  "A ready row scrolled away stays readable and comes back without a load."
+(ert-deftest appkit-resource-while-interested-releases-and-reacquires ()
   (appkit-resource-test--with-keyed-surface
     (show '(a))
     (should (eq (appkit-resource-test--status surface 'a) 'ready))
     (show nil)
-    (should-not released)
-    (should (eq (appkit-resource-test--status surface 'a) 'ready))
+    (should (equal released '(a)))
+    (should-not (appkit-resource-state surface 'a))
+    (show nil)
     (show '(a))
-    (should (equal starts '(a)))
-    (should-not released)))
+    (should (equal starts '(a a)))
+    (should (equal released '(a)))))
 
-(ert-deftest appkit-resource-idle-limit-releases-the-oldest-entry ()
-  (let ((appkit-resource-default-idle-limit 1))
-    (appkit-resource-test--with-keyed-surface
-      (show '(a))
-      (show '(b))
-      (should-not released)
-      (show nil)
-      (should (equal released '(a)))
-      (should-not (appkit-resource-test--status surface 'a))
-      (should (eq (appkit-resource-test--status surface 'b) 'ready)))))
-
-(ert-deftest appkit-resource-entry-capacity-evicts-idle-entries-first ()
+(ert-deftest appkit-resource-while-interested-replaces-rows-at-capacity ()
   (let ((appkit-resource-default-entry-limit 2))
     (appkit-resource-test--with-keyed-surface
       (show '(a b))
-      (show nil)
-      (show '(c))
-      (should (= (length released) 1))
+      (show '(b c))
+      (should (equal released '(a)))
+      (should-not (appkit-resource-state surface 'a))
+      (should (equal (reverse starts) '(a b c)))
+      (should (eq (appkit-resource-test--status surface 'b) 'ready))
       (should (eq (appkit-resource-test--status surface 'c) 'ready)))))
+
+(ert-deftest appkit-resource-replacing-keys-preserves-the-shared-acquisition ()
+  (let ((appkit-resource-default-entry-limit 1))
+    (appkit-resource-test--with-keyed-surface
+      (show nil)
+      (dolist (key '(a b))
+        (let ((demand (appkit-resource-demand-create
+                       :key key :input 'asset :acquisition-identity 'asset
+                       :loader loader :cache-policy 'while-interested)))
+          (appkit-resource-commit-render-result
+           surface (appkit-resource-rows-result (list (list 'row demand)) t)))
+        (appkit-loop-run-pass (appkit-app-loop app))
+        (should (eq (appkit-resource-test--status surface key) 'ready)))
+      (should-not (appkit-resource-state surface 'a))
+      (should (equal starts '(asset)))
+      (should-not released)
+      (show nil)
+      (should (equal released '(asset))))))
+
+(ert-deftest appkit-resource-detaching-rows-does-not-start-their-queued-acquisitions ()
+  (let ((appkit-resource--broker
+         (appkit-resource--broker-create :acquisitions (make-hash-table :test #'equal)
+                                         :active-count 0 :max-active 1
+                                         :queue-count 0 :max-queued 1)))
+    (appkit-resource-test--with-keyed-surface
+      (setq loader (lambda (_context input _success _failure)
+                     (push input starts)
+                     (appkit-cancellation-create :kind 'logical
+                                                 :cancel (lambda () (push input released)))))
+      (show '(a b))
+      (show '(b c))
+      (should (equal starts '(b a)))
+      (should (equal released '(a)))
+      (show nil)
+      (should (equal starts '(b a)))
+      (should (equal released '(b a)))
+      (should (zerop (appkit-resource--broker-queue-count appkit-resource--broker))))))
+
+(ert-deftest appkit-resource-retain-reuses-unobserved-value-until-app-close ()
+  (appkit-resource-test--with-keyed-surface
+    (show nil)
+    (let ((demand (appkit-resource-demand-create
+                   :key 'a :input 'a :acquisition-identity 'a :loader loader :cache-policy 'retain))
+          (interest (appkit-resource-interest-update-create
+                     :mode 'replace :entries (list (appkit-resource-interest-create
+                                                    :key 'a :row-keys '(a))))))
+      (appkit-resource-commit-render-result
+       surface (appkit-render-result-create :resource-demands (list demand)))
+      (appkit-loop-run-pass (appkit-app-loop app))
+      (should-not (appkit-resource-state surface 'a))
+      (appkit-resource-commit-render-result
+       surface (appkit-render-result-create :resource-interest-update interest))
+      (should (eq (appkit-resource-test--status surface 'a) 'ready))
+      (show nil)
+      (should-not (appkit-resource-state surface 'a))
+      (should-not released)
+      (should (equal starts '(a)))
+      (appkit-app-close (prog1 app (setq app nil)))
+      (should (equal released '(a))))))
+
+(ert-deftest appkit-resource-replacement-starts-after-an-outgoing-release-errors ()
+  (appkit-resource-test--with-keyed-surface
+    (setq loader
+          (lambda (_context input resolve _reject)
+            (push input starts)
+            (funcall resolve
+                     (appkit-resource-value-create
+                      :value input :release (lambda () (when (eq input 'a) (error "Release failed")))))
+            (appkit-cancellation-create :kind 'logical :cancel #'ignore)))
+    (show '(a))
+    (let* ((demand (appkit-resource-demand-create :key 'b :input 'b :acquisition-identity 'b
+                                                 :loader loader :cache-policy 'retain))
+           (next (appkit-resource-rows-result (list (list 'row demand)) t)))
+      (should-error (appkit-resource-commit-render-result surface next))
+      (should-not (appkit-resource-state surface 'a))
+      (appkit-loop-run-pass (appkit-app-loop app))
+      (appkit-resource-commit-render-result surface next)
+      (should (eq (appkit-resource-test--status surface 'b) 'ready))
+      (should (equal starts '(b a))))))
 
 (ert-deftest appkit-resource-presentation-retries-unavailable-decoders ()
   (let* ((wrapped (appkit-resource-presentation-create 'source #'ignore))

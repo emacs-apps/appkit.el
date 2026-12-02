@@ -12,16 +12,19 @@
 ;;; Code:
 
 (require 'cl-lib)
+(require 'subr-x)
 (require 'appkit-cleanup)
 (require 'appkit-effect)
 (require 'appkit-loop)
 
 (declare-function appkit-app-identity "appkit-app")
+(declare-function appkit-app-live-p "appkit-app")
 (declare-function appkit-app-loop "appkit-app")
 (declare-function appkit-app-resource-coordinator "appkit-app")
 (declare-function appkit-surface-app "appkit-surface")
 (declare-function appkit-surface-buffer "appkit-surface")
 (declare-function appkit-surface-live-p "appkit-surface")
+(declare-function appkit-surface--owns-host-p "appkit-surface")
 (declare-function appkit-surface-loop "appkit-surface")
 (declare-function appkit-surface-renderer "appkit-surface")
 (declare-function appkit-generated-renderer-resource-request "appkit-surface")
@@ -39,7 +42,10 @@ once after all interests detach, including for a stale or late completion."
 (cl-defstruct (appkit-resource-demand
                (:constructor appkit-resource-demand-create)
                (:copier nil))
-  "One owned presentation-resource acquisition demand."
+  "One owned presentation-resource acquisition demand.
+With cache-policy `while-interested', the last observer releases the value
+or cancels pending work.  The default policy, `retain', keeps the entry in
+the App until replacement or shutdown."
   key
   input
   loader
@@ -93,10 +99,8 @@ once after all interests detach, including for a stale or late completion."
   app
   entries
   interests
-  idle
   max-entries
   max-interests
-  max-idle
   alive-p)
 
 (cl-defstruct (appkit-resource--acquisition
@@ -145,8 +149,6 @@ once after all interests detach, including for a stale or late completion."
 
 (defconst appkit-resource-default-entry-limit 256)
 (defconst appkit-resource-default-interest-limit 512)
-(defconst appkit-resource-default-idle-limit 64
-  "Ready `while-interested' entries an App keeps after their last interest.")
 (defconst appkit-resource-default-broker-active-limit 32)
 (defconst appkit-resource-default-broker-queue-limit 128)
 
@@ -211,18 +213,14 @@ valid across source reloads.")
                   :surfaces (make-hash-table :test #'eq))
                  appkit-resource--pending-by-coordinator))))
 
-(defun appkit-resource-coordinator-create
-    (app &optional entry-limit interest-limit idle-limit)
-  "Create APP's logical resource coordinator.
-IDLE-LIMIT bounds the ready `while-interested' entries kept after their last
-interest, so a row scrolled away and back does not acquire again."
+(defun appkit-resource-coordinator-create (app &optional entry-limit interest-limit)
+  "Create APP's logical resource coordinator."
   (appkit-resource--coordinator-create-internal
    :app app
    :entries (make-hash-table :test #'equal)
    :interests (make-hash-table :test #'eq)
    :max-entries (or entry-limit appkit-resource-default-entry-limit)
    :max-interests (or interest-limit appkit-resource-default-interest-limit)
-   :max-idle (or idle-limit appkit-resource-default-idle-limit)
    :alive-p t))
 
 (defun appkit-resource--broker-key (coordinator demand)
@@ -289,6 +287,11 @@ The first completion wakes the App; later completions share that wake."
             (1- (appkit-resource--broker-active-count broker))))
     (setf (appkit-resource--acquisition-state acquisition) 'retired
           (appkit-resource--acquisition-release acquisition) nil)
+    ;; A cleanup callback may request this identity again.
+    (let ((key (appkit-resource--acquisition-identity acquisition))
+          (acquisitions (appkit-resource--broker-acquisitions broker)))
+      (when (eq acquisition (gethash key acquisitions))
+        (remhash key acquisitions)))
     (unwind-protect
         (unwind-protect
             (when (and cancel-p
@@ -299,8 +302,6 @@ The first completion wakes the App; later completions share that wake."
                 (when-let* ((cancel (appkit-cancellation-cancel capability)))
                   (funcall cancel))))
           (when release (funcall release)))
-      (remhash (appkit-resource--acquisition-identity acquisition)
-               (appkit-resource--broker-acquisitions broker))
       (appkit-resource--broker-start-next broker))))
 
 (defun appkit-resource--broker-start-next (broker)
@@ -400,36 +401,31 @@ The first completion wakes the App; later completions share that wake."
         (setf (appkit-resource--acquisition-cancellation acquisition)
               capability))))))
 
-(defun appkit-resource--broker-acquire (entry)
-  "Acquire or reuse physical work for logical ENTRY."
+(defun appkit-resource--broker-acquire (entry &optional reuse-only)
+  "Acquire physical work for ENTRY.  With REUSE-ONLY, only attach to a match."
   (let* ((coordinator (appkit-resource--entry-coordinator entry))
          (demand (appkit-resource--entry-demand entry))
          (broker appkit-resource--broker)
          (identity (appkit-resource--broker-key coordinator demand))
-         (existing
-          (gethash identity
-                   (appkit-resource--broker-acquisitions broker))))
-    (if existing
-        (if (not
-             (and (equal (appkit-resource--acquisition-input existing)
-                         (appkit-resource-demand-input demand))
-                  (eq (appkit-resource--acquisition-loader existing)
-                      (appkit-resource-demand-loader demand))))
-            (appkit-resource--post-coordinator
-             entry 'fault
-             (list 'error
-                   (format "Resource acquisition identity conflict: %S"
-                           identity)))
-          (push entry (appkit-resource--acquisition-leases existing))
-          (setf (appkit-resource--entry-acquisition entry) existing)
-          (when (memq (appkit-resource--acquisition-state existing)
-                      '(ready failed))
-            (appkit-resource--post-coordinator
-             entry
-             (appkit-resource--acquisition-state existing)
-             (if (eq (appkit-resource--acquisition-state existing) 'ready)
-                 (appkit-resource--acquisition-value existing)
-               (appkit-resource--acquisition-reason existing)))))
+         (existing (gethash identity (appkit-resource--broker-acquisitions broker))))
+    (cond
+     ((and existing
+           (equal (appkit-resource--acquisition-input existing) (appkit-resource-demand-input demand))
+           (eq (appkit-resource--acquisition-loader existing) (appkit-resource-demand-loader demand)))
+      (push entry (appkit-resource--acquisition-leases existing))
+      (setf (appkit-resource--entry-acquisition entry) existing)
+      (when (memq (appkit-resource--acquisition-state existing) '(ready failed))
+        (appkit-resource--post-coordinator
+         entry (appkit-resource--acquisition-state existing)
+         (if (eq (appkit-resource--acquisition-state existing) 'ready)
+             (appkit-resource--acquisition-value existing)
+           (appkit-resource--acquisition-reason existing))))
+      t)
+     (reuse-only nil)
+     (existing
+      (appkit-resource--post-coordinator
+       entry 'fault (list 'error (format "Resource acquisition identity conflict: %S" identity))))
+     (t
       (let ((acquisition
              (appkit-resource--acquisition-create
               :broker broker
@@ -458,7 +454,7 @@ The first completion wakes the App; later completions share that wake."
                   (appkit-resource--acquisition-queued-p acquisition) t)))
          (t
           (appkit-resource--broker-retire acquisition nil)
-          (appkit-resource--post-coordinator entry 'failed 'capacity)))))))
+          (appkit-resource--post-coordinator entry 'failed 'capacity))))))))
 
 (defun appkit-resource--release-entry (entry)
   "Release logical ENTRY and its physical acquisition lease."
@@ -611,9 +607,7 @@ The first completion wakes the App; later completions share that wake."
            (table (and coordinator
                        (appkit-resource--surface-interests
                         coordinator surface)))
-           (entry (and coordinator
-                       (or (and table (gethash key table))
-                           (member key (appkit-resource--coordinator-idle coordinator)))
+           (entry (and table (gethash key table)
                        (gethash key
                                 (appkit-resource--coordinator-entries
                                  coordinator)))))
@@ -688,118 +682,104 @@ The first completion wakes the App; later completions share that wake."
       (appkit-resource--notify-surface coordinator surface settled))
     table))
 
-(defun appkit-resource--key-interested-p (coordinator key)
-  "Return non-nil when any Surface is interested in KEY."
-  (let (found)
-    (maphash (lambda (_surface table)
-               (when (gethash key table) (setq found t)))
-             (appkit-resource--coordinator-interests coordinator))
-    found))
+(defun appkit-resource--interested-keys (coordinator &optional surface replacement)
+  "Collect all owned keys, using REPLACEMENT for SURFACE when supplied."
+  (let ((keys (make-hash-table :test #'equal)))
+    (cl-flet ((collect (key _rows) (puthash key t keys)))
+      (maphash (lambda (owner table)
+                 (unless (and replacement (eq owner surface))
+                   (maphash #'collect table)))
+               (appkit-resource--coordinator-interests coordinator))
+      (when replacement (maphash #'collect replacement)))
+    keys))
 
-(defun appkit-resource--release-entries (entries)
-  "Release ENTRIES completely and re-signal the first cleanup failure."
-  (let (conditions)
-    (appkit--run-cleanup-items
-     entries #'appkit-resource--release-entry
-     (lambda (condition) (push condition conditions)))
-    (setq conditions (nreverse conditions))
-    (appkit--warn-cleanup-conditions (cdr conditions) 'appkit-resource)
-    (when-let* ((condition (car conditions)))
-      (signal (car condition) (cdr condition)))))
+(defun appkit-resource--keep-demand-p (demand interests)
+  "Return non-nil when DEMAND should exist for the committed INTERESTS."
+  (or (not (eq (appkit-resource-demand-cache-policy demand) 'while-interested))
+      (gethash (appkit-resource-demand-key demand) interests)))
 
-(defun appkit-resource--unpark (coordinator key)
-  "Stop keeping KEY as an idle entry of COORDINATOR."
-  (setf (appkit-resource--coordinator-idle coordinator)
-        (delete key (appkit-resource--coordinator-idle coordinator))))
+(defun appkit-resource--replace-entries (coordinator releases installs &optional surface interest-table)
+  "Replace RELEASES with INSTALLS and transfer leases for shared acquisitions.
+Commit SURFACE's INTEREST-TABLE before invoking loader or cleanup callbacks."
+  (let ((table (appkit-resource--coordinator-entries coordinator))
+        queued remaining fresh conditions)
+    (dolist (entry releases)
+      (remhash (appkit-resource--entry-key entry) table)
+      ;; Free departing queue slots before canceling an active transport can
+      ;; advance the broker and start a loader whose last observer just left.
+      (if (when-let* ((work (appkit-resource--entry-acquisition entry)))
+            (appkit-resource--acquisition-queued-p work))
+          (push entry queued)
+        (push entry remaining)))
+    (unwind-protect
+        (progn
+          (dolist (demand installs)
+            (let* ((key (appkit-resource-demand-key demand))
+                   (entry (appkit-resource--entry-create
+                           :coordinator coordinator :key key :input (appkit-resource-demand-input demand)
+                           :demand demand :state (appkit-resource--state-create :status 'pending)
+                           :token (make-symbol "appkit-resource-entry-"))))
+              (puthash key entry table)
+              ;; Take over matching work before dropping its outgoing logical key.
+              (unless (and releases (appkit-resource--broker-acquire entry t))
+                (push entry fresh))))
+          (when interest-table
+            (appkit-resource--replace-interests coordinator surface interest-table)))
+      (appkit--run-cleanup-items
+       (nconc queued remaining) #'appkit-resource--release-entry
+       (lambda (condition) (push condition conditions))))
+    (dolist (entry (nreverse fresh))
+      (when (appkit-resource--entry-current-p entry)
+        (appkit-resource--broker-acquire entry)))
+    (when conditions
+      (setq conditions (nreverse conditions))
+      (appkit--warn-cleanup-conditions (cdr conditions) 'appkit-resource)
+      (signal (caar conditions) (cdar conditions)))))
 
-(defun appkit-resource--evict-idle (coordinator)
-  "Release COORDINATOR's least recently used idle entry, if any."
-  (when-let* ((key (car (last (appkit-resource--coordinator-idle coordinator))))
-              (entries (appkit-resource--coordinator-entries coordinator))
-              (entry (gethash key entries)))
-    (appkit-resource--unpark coordinator key)
-    (remhash key entries)
-    (appkit-resource--release-entries (list entry))
-    t))
-
-(defun appkit-resource--release-uninterested (coordinator)
-  "Settle every while-interested entry that no Surface is interested in.
-A ready entry becomes idle, newest first, and is released once it falls
-beyond the idle limit.  Any other entry is released at once."
-  (let ((entries (appkit-resource--coordinator-entries coordinator))
-        (old (appkit-resource--coordinator-idle coordinator))
-        idle releases)
+(defun appkit-resource--retiring-entries (coordinator interests &optional demands)
+  "Return entries that lose their last interest or whose input will be replaced."
+  (let (releases)
     (maphash
      (lambda (key entry)
-       (when (and (eq (or (appkit-resource-demand-cache-policy
-                           (appkit-resource--entry-demand entry))
-                          'retain)
-                      'while-interested)
-                  (not (appkit-resource--key-interested-p coordinator key)))
-         (if (when-let* ((state (appkit-resource--entry-state entry)))
-               (eq (appkit-resource-state-status state) 'ready))
-             (push key idle)
-           (remhash key entries)
+       (let ((demand (and demands (gethash key demands))))
+         (when (or (and demand (not (equal (appkit-resource-demand-input demand)
+                                           (appkit-resource--entry-input entry))))
+                   (not (appkit-resource--keep-demand-p (appkit-resource--entry-demand entry)
+                                                        interests)))
            (push entry releases))))
-     (copy-hash-table entries))
-    (setq idle (append (cl-set-difference idle old :test #'equal)
-                       (cl-remove-if-not (lambda (key) (member key idle)) old)))
-    (when-let* ((overflow (nthcdr (or (appkit-resource--coordinator-max-idle coordinator) 0)
-                                  idle)))
-      (dolist (key overflow)
-        (push (gethash key entries) releases)
-        (remhash key entries))
-      (setq idle (butlast idle (length overflow))))
-    (setf (appkit-resource--coordinator-idle coordinator) idle)
-    (appkit-resource--release-entries releases)))
+     (appkit-resource--coordinator-entries coordinator))
+    releases))
 
-(defun appkit-resource--prepare-demands (coordinator demands interest-table)
-  "Validate DEMANDS and INTEREST-TABLE without mutating COORDINATOR."
+(defun appkit-resource--prepare-demands (coordinator demands interest-table interests)
+  "Validate the complete update and return (INSTALLS RELEASES) for COORDINATOR.
+INTEREST-TABLE is the updating Surface's replacement, if any.  INTERESTS
+contains the keys that will still have an owner across all Surfaces."
   (unless (appkit-resource--proper-bounded-list-p
            demands (appkit-resource--coordinator-max-entries coordinator))
     (error "App resource demand limit exceeded"))
   (let ((seen (make-hash-table :test #'equal))
         (entries (appkit-resource--coordinator-entries coordinator))
-        (new-count 0))
+        installs)
     (dolist (demand demands)
       (setq demand (appkit-resource--validate-demand demand))
       (let* ((key (appkit-resource-demand-key demand))
-             (prior (gethash key seen))
-             (existing (gethash key entries)))
-        (when prior
+             (existing (gethash key entries))
+             (prior (and existing (appkit-resource--entry-demand existing))))
+        (when (gethash key seen)
           (error "Duplicate resource demand key: %S" key))
         (puthash key demand seen)
-        (if existing
-            (when
-                (and
-                 (equal (appkit-resource--entry-input existing)
-                        (appkit-resource-demand-input demand))
-                 (not
-                  (and
-                   (eq (appkit-resource-demand-loader
-                        (appkit-resource--entry-demand existing))
-                       (appkit-resource-demand-loader demand))
-                   (equal
-                    (appkit-resource-demand-acquisition-identity
-                     (appkit-resource--entry-demand existing))
-                    (appkit-resource-demand-acquisition-identity demand))
-                   (eq (or (appkit-resource-demand-sharing-policy
-                            (appkit-resource--entry-demand existing))
-                           'app-private)
-                       (or (appkit-resource-demand-sharing-policy demand)
-                           'app-private))
-                   (eq (or (appkit-resource-demand-cache-policy
-                            (appkit-resource--entry-demand existing))
-                           'retain)
-                       (or (appkit-resource-demand-cache-policy demand)
-                           'retain)))))
+        (if (and prior (equal (appkit-resource--entry-input existing)
+                              (appkit-resource-demand-input demand)))
+            (unless (and (eq (appkit-resource-demand-loader prior) (appkit-resource-demand-loader demand))
+                         (equal (appkit-resource-demand-acquisition-identity prior)
+                                (appkit-resource-demand-acquisition-identity demand))
+                         (eq (or (appkit-resource-demand-sharing-policy prior) 'app-private)
+                             (or (appkit-resource-demand-sharing-policy demand) 'app-private))
+                         (eq (or (appkit-resource-demand-cache-policy prior) 'retain)
+                             (or (appkit-resource-demand-cache-policy demand) 'retain)))
               (error "Resource demand contract changed for key %S" key))
-          (setq new-count (1+ new-count)))))
-    (when (> (+ (hash-table-count entries) new-count
-                (- (cl-count-if-not (lambda (key) (gethash key seen))
-                                    (appkit-resource--coordinator-idle coordinator))))
-             (appkit-resource--coordinator-max-entries coordinator))
-      (error "App resource entry limit exceeded"))
+          (when (appkit-resource--keep-demand-p demand interests)
+            (push demand installs)))))
     (when interest-table
       (maphash
        (lambda (key _row-keys)
@@ -807,40 +787,11 @@ beyond the idle limit.  Any other entry is released at once."
            (error "Resource interest has no demand or retained entry: %S"
                   key)))
        interest-table))
-    demands))
-
-(defun appkit-resource--install-demand (coordinator demand)
-  "Install or reuse logical resource DEMAND in COORDINATOR."
-  (setq demand (appkit-resource--validate-demand demand))
-  (let* ((key (appkit-resource-demand-key demand))
-         (entries (appkit-resource--coordinator-entries coordinator))
-         (existing (gethash key entries)))
-    (appkit-resource--unpark coordinator key)
-    (when (and existing
-               (not (equal (appkit-resource--entry-input existing)
-                           (appkit-resource-demand-input demand))))
-      (remhash key entries)
-      (appkit-resource--release-entry existing)
-      (setq existing nil))
-    (or existing
-        (progn
-          (while (and (>= (hash-table-count entries)
-                          (appkit-resource--coordinator-max-entries coordinator))
-                      (appkit-resource--evict-idle coordinator)))
-          (when (>= (hash-table-count entries)
-                    (appkit-resource--coordinator-max-entries coordinator))
-            (error "App resource entry limit exceeded"))
-          (let ((entry
-                 (appkit-resource--entry-create
-                  :coordinator coordinator
-                  :key key
-                  :input (appkit-resource-demand-input demand)
-                  :demand demand
-                  :state (appkit-resource--state-create :status 'pending)
-                  :token (make-symbol "appkit-resource-entry-"))))
-            (puthash key entry entries)
-            (appkit-resource--broker-acquire entry)
-            entry)))))
+    (let ((releases (appkit-resource--retiring-entries coordinator interests seen)))
+      (when (> (+ (hash-table-count entries) (length installs) (- (length releases)))
+               (appkit-resource--coordinator-max-entries coordinator))
+        (error "App resource entry limit exceeded"))
+      (list (nreverse installs) releases))))
 
 (defun appkit-resource-commit-render-result (surface result)
   "Commit successful Renderer companion RESULT for SURFACE."
@@ -861,16 +812,11 @@ beyond the idle limit.  Any other entry is released at once."
                 (appkit-resource--prepare-interest-table
                  coordinator surface
                  (appkit-resource-interest-update-entries update)))))
-      (setq demands
-            (appkit-resource--prepare-demands
-             coordinator demands interest-table))
-      (dolist (demand demands)
-        (appkit-resource--install-demand coordinator demand))
-      (when interest-table
-        (appkit-resource--replace-interests
-         coordinator surface interest-table))
-      (when update
-        (appkit-resource--release-uninterested coordinator))
+      (when (or demands interest-table)
+        (pcase-let* ((interests (appkit-resource--interested-keys coordinator surface interest-table))
+                     (`(,installs ,releases)
+                      (appkit-resource--prepare-demands coordinator demands interest-table interests)))
+          (appkit-resource--replace-entries coordinator releases installs surface interest-table)))
       t)))
 
 (defun appkit-resource-detach-surface (surface)
@@ -880,7 +826,9 @@ beyond the idle limit.  Any other entry is released at once."
     (remhash surface (appkit-resource--coordinator-interests coordinator))
     (when-let* ((pending (appkit-resource--pending-state coordinator)))
       (remhash surface (appkit-resource--pending-surfaces pending)))
-    (appkit-resource--release-uninterested coordinator)))
+    (appkit-resource--replace-entries
+     coordinator (appkit-resource--retiring-entries
+                  coordinator (appkit-resource--interested-keys coordinator)) nil)))
 
 (defun appkit-resource-coordinator-stop (coordinator)
   "Stop COORDINATOR and release every logical resource lease."
@@ -890,11 +838,9 @@ beyond the idle limit.  Any other entry is released at once."
       (setf (appkit-resource--coordinator-alive-p coordinator) nil)
       (maphash (lambda (_key entry) (push entry entries))
                (appkit-resource--coordinator-entries coordinator))
-      (clrhash (appkit-resource--coordinator-entries coordinator))
       (clrhash (appkit-resource--coordinator-interests coordinator))
-      (setf (appkit-resource--coordinator-idle coordinator) nil)
       (remhash coordinator appkit-resource--pending-by-coordinator)
-      (appkit-resource--release-entries entries)
+      (appkit-resource--replace-entries coordinator entries nil)
       t)))
 
 (cl-defstruct (appkit-resource-presentation
