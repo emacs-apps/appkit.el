@@ -412,6 +412,7 @@ HELP-ECHO decorate the inserted span.  Return the inserted span."
     ('video "[video]")
     ('audio "[audio]")
     ('sticker "[sticker]")
+    ('forward "[forward]")
     (_ "[file]")))
 
 (defun appkit-chat-ins-media-detail-text (details)
@@ -567,7 +568,7 @@ space."
 (cl-defun appkit-chat-ins-insert-media-card
     (&key kind title details meta status transfer prefix border-face
      title-face meta-face properties context open-action
-     open-help-echo body-inserter)
+     open-help-echo body-inserter body-before-status)
   "Insert one backend-neutral compact media card.
 
 KIND, TITLE, DETAILS, META, and STATUS describe presentation only.
@@ -580,7 +581,8 @@ TITLE-FACE and META-FACE style the corresponding rows.
 OPEN-ACTION defaults to the context's open callback.  BODY-INSERTER, when
 non-nil, receives the mutable prefix-state and inserts previews, captions, or
 stateful controls owned by the client adapter.  PROPERTIES are applied across
-the final card span."
+the final card span.  With BODY-BEFORE-STATUS, insert the body ahead of
+the transfer and status rows."
   (let* ((card-start (point))
          (prefix-state (appkit-chat-ins-media-prefix-state prefix border-face))
          (details (delq nil (copy-sequence (or details '()))))
@@ -603,6 +605,8 @@ the final card span."
        meta-text
        :prefix prefix-state
        :face meta-face))
+    (when (and body-before-status body-inserter)
+      (funcall body-inserter prefix-state))
     (when (and transfer (listp transfer))
       (apply #'appkit-chat-ins-insert-transfer
              :prefix prefix-state :face meta-face transfer))
@@ -610,7 +614,7 @@ the final card span."
      status
      :prefix prefix-state
      :face meta-face)
-    (when (functionp body-inserter)
+    (when (and (not body-before-status) body-inserter)
       (funcall body-inserter prefix-state))
     (when properties
       (add-text-properties card-start (point) properties))
