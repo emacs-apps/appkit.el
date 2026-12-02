@@ -49,7 +49,7 @@
        (appkit-task-queue-cancel-key appkit-media--video-preview-queue key)))
 
 (cl-defun appkit-media-start-video-preview
-    (&key key source preview-source cache-base callback file-only)
+    (&key key source preview-source cache-base callback file-only offset)
   "Enqueue a static JPG video poster for asynchronous extraction.
 
 KEY is an application-namespaced opaque identity.  A new submission replaces
@@ -57,8 +57,11 @@ any previous job with the same key.  SOURCE is a playable file or URL.
 PREVIEW-SOURCE optionally supplies a cheaper poster input.  CACHE-BASE is
 the output path without an extension.  CALLBACK receives IMAGE and its
 TARGET-FILE, or two nil values on failure.  With FILE-ONLY, skip image
-construction and pass nil and the completed filename on success.
+construction and pass nil and the completed filename on success.  OFFSET
+selects a frame in seconds instead of sampling a representative frame.
 Return the process when started immediately, or KEY when queued."
+  (when (and offset (not (and (numberp offset) (>= offset 0))))
+    (error "Video preview offset must be nonnegative"))
   (unless (functionp callback)
     (error "Video preview callback must be callable"))
   (unless (and key (stringp cache-base) (not (string-empty-p cache-base)))
@@ -103,12 +106,13 @@ Return the process when started immediately, or KEY when queued."
                                         (substring (md5 (format "%s" key)) 0 8))
                           :buffer buffer :noquery t
                           :command
-                          (list ffmpeg "-nostdin" "-y" "-loglevel" "error"
-                                "-protocol_whitelist" appkit-media--video-input-protocols
-                                "-i" input "-vf"
-                                (concat "thumbnail=24,scale=960:-2:"
-                                        "force_original_aspect_ratio=decrease")
-                                "-frames:v" "1" partial)
+                          (append (list ffmpeg "-nostdin" "-y" "-loglevel" "error"
+                                        "-protocol_whitelist" appkit-media--video-input-protocols)
+                                  (when offset (list "-ss" (number-to-string offset)))
+                                  (list "-i" input "-vf"
+                                        (concat (unless offset "thumbnail=24,")
+                                                "scale=960:-2:force_original_aspect_ratio=decrease")
+                                        "-frames:v" "1" partial))
                           :sentinel
                           (lambda (proc _event)
                             (when (memq (process-status proc) '(exit signal))
@@ -123,7 +127,9 @@ Return the process when started immediately, or KEY when queued."
            (lambda (success)
              (unwind-protect
                  (if (and success (file-regular-p partial)
-                          (> (file-attribute-size (file-attributes partial)) 0)
+                          (let ((header (appkit-media-image-probe partial t)))
+                            (and (eq (plist-get header :type) 'jpeg)
+                                 (plist-get header :width) (plist-get header :height)))
                           (ignore-errors (rename-file partial destination t) t))
                      (funcall callback
                               (unless file-only
@@ -150,14 +156,18 @@ When NAMESPACE is nil, clear every decorated preview."
 
 (defun appkit-media--decoration-source-key (properties)
   "Return the versioned file or typed image data in PROPERTIES."
-  (if-let* ((file (or (plist-get properties :file)
-                      (plist-get properties :appkit-media-poster-file))))
+  (cond
+   ((plist-get properties :appkit-media-poster-layout)
+    (list 'poster (plist-get properties :appkit-media-poster-layout)
+          (plist-get properties :base-uri) (plist-get properties :appkit-media-file-version)))
+   ((plist-get properties :file)
+    (let ((file (plist-get properties :file)))
       (when-let* ((path (expand-file-name file))
                   (attrs (file-attributes path)))
         (list 'file path (file-attribute-modification-time attrs)
-              (file-attribute-size attrs)))
-    (when-let* ((data (plist-get properties :data)))
-      (list 'data data (plist-get properties :type)))))
+              (file-attribute-size attrs)))))
+   (t (when-let* ((data (plist-get properties :data)))
+      (list 'data data (plist-get properties :type))))))
 
 (defun appkit-media--decoration-svg (image source size filter overlay dim play-icon)
   "Render IMAGE from SOURCE at SIZE with FILTER, OVERLAY, DIM and PLAY-ICON."
@@ -166,14 +176,19 @@ When NAMESPACE is nil, clear every decorated preview."
          (mime (if file-p (appkit-media-image-mime-type input)
                  (appkit-media-image-type-mime (nth 2 source))))
          (size (or size (ignore-errors (image-size image t (selected-frame))))))
-    (when (and mime size)
+    (when (and (or mime (eq (car source) 'poster)) size)
       (let* ((width (max 1 (round (car size))))
              (height (max 1 (round (cdr size))))
              (svg (svg-create width height))
              (ref (and filter (funcall filter svg width height))))
-        (apply #'svg-embed svg input mime (not file-p)
-               :x 0 :y 0 :width width :height height
-               (and ref (list :filter ref)))
+        (if (eq (car source) 'poster)
+            (let ((box (apply #'svg-node svg 'svg :width width :height height
+                              :viewBox (format "0 0 %s %s" (nth 1 input) (nth 2 input))
+                              (and ref (list :filter ref)))))
+              (apply #'appkit-media--draw-raster-poster box input))
+          (apply #'svg-embed svg input mime (not file-p)
+                 :x 0 :y 0 :width width :height height
+                 (and ref (list :filter ref))))
         (when (and (numberp dim) (> dim 0))
           (svg-rectangle svg 0 0 width height :fill "#000000" :fill-opacity dim))
         (when play-icon (appkit-media-append-video-play-icon svg width height))
@@ -222,7 +237,7 @@ POSTER-ONLY drops playback and slot metadata, e.g. for an unrevealed spoiler."
                        svg))))
       (when data
         (let (display)
-          (dolist (p '(:height :width :max-height :max-width :scale :ascent :mask
+          (dolist (p '(:base-uri :appkit-media-file-version :height :width :max-height :max-width :scale :ascent :mask
                        :appkit-media-preview-size :appkit-media-nslices))
             (when (plist-member props p)
               (setq display (plist-put display p (plist-get props p)))))

@@ -863,11 +863,23 @@ dedicated surface, or close the returned session."
     (insert-file-contents-literally file nil 0 limit)
     (buffer-string)))
 
+(defun appkit-media-transfer-http-status (reason)
+  "Return the HTTP status attached to transfer failure REASON, if available."
+  (and (stringp reason) (> (length reason) 0)
+       (get-text-property 0 'appkit-media-http-status reason)))
+
 (defun appkit-media--async-error-text (error-data)
   "Return a readable message for asynchronous ERROR-DATA."
-  (condition-case nil
-      (error-message-string error-data)
-    ((error quit) (format "%s" error-data))))
+  (cond
+   ((plz-error-p error-data)
+    (if-let* ((response (plz-error-response error-data))
+              (status (plz-response-status response)))
+        (propertize (format "HTTP %s" status) 'appkit-media-http-status status)
+      (or (plz-error-message error-data) (format "Transfer failed: %s" (plz-error-curl-error error-data)))))
+   ((stringp error-data) error-data)
+   (t (condition-case nil
+          (error-message-string error-data)
+        ((error quit) (format "%s" error-data))))))
 
 (defun appkit-media--transfer-staging (target)
   "Create and return an exclusive staging directory beside TARGET."
@@ -1056,9 +1068,15 @@ underlying request is canceled only after its final caller detaches."
   (when (and limit (> (file-attribute-size (file-attributes file)) limit))
     (error "Media exceeds the %d byte limit" limit)))
 
+(defun appkit-media--validate-transfer-file (file request)
+  (when-let* ((validate (plist-get request :validate-file)))
+    (unless (funcall validate file)
+      (error "Downloaded content failed validation"))))
+
 (defun appkit-media--publish-file (part target request)
   "Publish staged PART to TARGET according to REQUEST's cache policy."
   (appkit-media--check-file-limit part (plist-get request :max-filesize))
+  (appkit-media--validate-transfer-file part request)
   (if-let* ((image-cache (plist-get request :image-cache)))
       (pcase-let* ((`(,base ,fallback ,validate) image-cache)
                    (prefix (appkit-media--normalize-image-cache-file part))
@@ -1076,7 +1094,7 @@ underlying request is canceled only after its final caller detaches."
   "Stage FILE beside TARGET before applying REQUEST's publication policy."
   (appkit-media--check-file-limit file (plist-get request :max-filesize))
   (if (and (null (plist-get request :image-cache)) (file-exists-p target) (file-equal-p file target))
-      target
+      (progn (appkit-media--validate-transfer-file target request) target)
     (let* ((directory (appkit-media--transfer-staging target))
            (part (expand-file-name "copy.part" directory)))
       (unwind-protect
@@ -1086,7 +1104,7 @@ underlying request is canceled only after its final caller detaches."
         (delete-directory directory t)))))
 
 (cl-defun appkit-media-copy-or-download-resource-async
-    (resource target success error &key headers max-filesize max-time (allow-redirects t))
+    (resource target success error &key headers max-filesize max-time (allow-redirects t) validate-file)
   "Atomically copy or download canonical RESOURCE into TARGET.
 
 Remote bytes are written to an exclusive partial file beside TARGET and only
@@ -1096,12 +1114,13 @@ different source targeting an active destination is rejected.  Each caller
 receives an independently cancelable handle.  Local copies complete
 synchronously and return nil.  SUCCESS receives the completed target path;
 ERROR receives a readable reason.  MAX-FILESIZE bounds bytes, MAX-TIME
-bounds seconds, and nil ALLOW-REDIRECTS disables all redirect following."
+bounds seconds, and nil ALLOW-REDIRECTS disables all redirect following.
+VALIDATE-FILE must accept the staged file before publication when supplied."
   (appkit-media--acquire-file resource target success error headers
-                              max-filesize max-time allow-redirects nil))
+                              max-filesize max-time allow-redirects nil validate-file))
 
 (defun appkit-media--acquire-file
-    (resource target success error headers max-filesize max-time allow-redirects image-cache)
+    (resource target success error headers max-filesize max-time allow-redirects image-cache &optional validate-file)
   "Acquire RESOURCE with the supplied transfer and publication policy."
   (unless (functionp success)
     (error "Appkit media SUCCESS callback must be a function"))
@@ -1118,7 +1137,8 @@ bounds seconds, and nil ALLOW-REDIRECTS disables all redirect following."
          (url (alist-get 'url resource))
          (request (list :url url :headers (copy-tree headers)
                         :max-filesize max-filesize :max-time max-time
-                        :allow-redirects allow-redirects :image-cache image-cache))
+                        :allow-redirects allow-redirects :image-cache image-cache
+                        :validate-file validate-file))
          (existing (gethash target appkit-media--inflight-transfers)))
     (condition-case err
         (progn

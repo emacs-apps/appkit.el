@@ -165,90 +165,44 @@
           (should (equal (image-size (copy-tree original) t) '(32 . 32)))))
       (should (= previous (image-cache-size))))))
 
-(ert-deftest appkit-media-cropped-preview-fills-a-fixed-multiline-box ()
-  "Cropped previews should cover one exact box with stable slice metadata."
-  (let (rectangle-call embed-call image-properties)
-    (cl-letf (((symbol-function 'file-readable-p) (lambda (_file) t))
-              ((symbol-function 'image-type-available-p)
-               (lambda (type) (eq type 'svg)))
-              ((symbol-function 'appkit-media-image-mime-type)
-               (lambda (_file) "image/jpeg"))
-              ((symbol-function 'appkit-geometry-base-line-pixel-height)
-               (lambda () 20))
-              ((symbol-function 'svg-create)
-               (lambda (width height) (list :svg width height)))
-              ((symbol-function 'svg-clip-path)
-               (lambda (_svg &rest _properties) :clip))
-              ((symbol-function 'svg-rectangle)
-               (lambda (&rest arguments)
-                 (setq rectangle-call arguments)))
-              ((symbol-function 'svg-embed)
-               (lambda (&rest arguments)
-                 (setq embed-call arguments)))
-              ((symbol-function 'svg-image)
-               (lambda (_svg &rest properties)
-                 (setq image-properties properties)
-                 '(image :type svg :data "thumbnail")))
-              ((symbol-function 'appkit-media-image-object-valid-p)
-               (lambda (_image) (ert-fail "Cropped geometry must not rasterize offscreen images"))))
-      (let ((image
-             (appkit-media-cropped-preview-image-from-file
-              "/tmp/source.jpg" 40 60)))
-        (should (= 3 (plist-get (cdr image) :appkit-media-nslices)))
-        (should (equal rectangle-call '(:clip 0 0 40 60)))
-        (should
-         (equal (seq-take embed-call 4)
-                '((:svg 40 60) "/tmp/source.jpg" "image/jpeg" nil)))
-        (should
-         (equal
-          (plist-get (nthcdr 4 embed-call) :preserveAspectRatio)
-          "xMidYMid slice"))
-        (should
-         (equal
-          (plist-get (nthcdr 4 embed-call) :clip-path)
-          "url(#appkit-cropped-preview-clip)"))
-        (should
-         (equal image-properties
-                '(:ascent center :height 60 :scale 1.0)))))))
+(ert-deftest appkit-media-cropped-preview-keeps-gutters-and-occurrence-policy ()
+  (skip-unless (image-type-available-p 'svg))
+  (let ((file (make-temp-file "crop #" nil ".svg")))
+    (unwind-protect
+        (progn
+          (with-temp-file file
+            (insert "<svg xmlns='http://www.w3.org/2000/svg' width='9' height='5'><rect width='9' height='5' fill='red'/></svg>"))
+          (cl-letf (((symbol-function 'appkit-geometry-base-line-pixel-height) (lambda () 20)))
+            (let* ((image (appkit-media-cropped-preview-image-from-file file 40 60 '(1 2 3 4)))
+                   (interactive (appkit-media-cropped-preview-image-from-file
+                                 file 40 60 '(1 2 3 4) :slot-key 'left :resource nil))
+                   (xml (plist-get (cdr image) :data))
+                   (decorated (appkit-media-decorate-preview-image image :play-icon t)))
+              (should (= 3 (plist-get (cdr image) :appkit-media-nslices)))
+              (should (equal (nth 5 (plist-get (cdr image) :appkit-media-poster-layout)) '(4 1 34 56)))
+              (should (string-match-p "xMidYMid slice" xml))
+              (should (string-match-p "%23" xml))
+              (should-not (string-match-p "base64" xml))
+              (should-not (plist-get (cdr image) :appkit-media-playback))
+              (should (eq (plist-get (cdr interactive) :appkit-media-slot-key) 'left))
+              (should (equal (plist-get (cdr decorated) :base-uri) (plist-get (cdr image) :base-uri)))
+              (should (string-match-p "%23" (plist-get (cdr decorated) :data)))
+              (should (equal (image-size decorated t) '(40 . 60))))))
+      (delete-file file))))
 
-(ert-deftest appkit-media-cropped-preview-keeps-transparent-insets ()
-  "Insets should reserve montage gutters without changing the outer box."
-  (let (rectangle-call embed-call image-properties)
-    (cl-letf (((symbol-function 'file-readable-p) (lambda (_file) t))
-              ((symbol-function 'image-type-available-p)
-               (lambda (type) (eq type 'svg)))
-              ((symbol-function 'appkit-media-image-mime-type)
-               (lambda (_file) "image/jpeg"))
-              ((symbol-function 'appkit-geometry-base-line-pixel-height)
-               (lambda () 20))
-              ((symbol-function 'svg-create)
-               (lambda (width height) (list :svg width height)))
-              ((symbol-function 'svg-clip-path)
-               (lambda (_svg &rest _properties) :clip))
-              ((symbol-function 'svg-rectangle)
-               (lambda (&rest arguments)
-                 (setq rectangle-call arguments)))
-              ((symbol-function 'svg-embed)
-               (lambda (&rest arguments)
-                 (setq embed-call arguments)))
-              ((symbol-function 'svg-image)
-               (lambda (_svg &rest properties)
-                 (setq image-properties properties)
-                 '(image :type svg :data "thumbnail")))
-              ((symbol-function 'appkit-media-image-object-valid-p)
-               (lambda (_image) t)))
-      (let ((image
-             (appkit-media-cropped-preview-image-from-file
-              "/tmp/source.jpg" 40 60 '(1 2 3 4))))
-        (should (= 3 (plist-get (cdr image) :appkit-media-nslices)))
-        (should (equal rectangle-call '(:clip 4 1 34 56)))
-        (should
-         (equal
-          (seq-take (nthcdr 4 embed-call) 8)
-          '(:x 4 :y 1 :width 34 :height 56)))
-        (should
-         (equal image-properties
-                '(:ascent center :height 60 :scale 1.0)))))))
+(ert-deftest appkit-media-presentation-cache-promotes-reused-entries ()
+  (let ((appkit-media--file-presentations (make-hash-table :test #'equal))
+        (appkit-media--previous-file-presentations (make-hash-table :test #'equal))
+        (owner (make-hash-table :test #'equal)))
+    (cl-labels ((fetch (key &optional cache)
+                  (appkit-media-cached-file-presentation '(version) key (lambda () 'ready) cache)))
+      (fetch 1 owner)
+      (dotimes (i 1024) (fetch i))
+      (fetch 0)
+      (dotimes (i 511) (fetch (+ 1024 i)))
+      (should (gethash '(0 version) appkit-media--file-presentations))
+      (should-not (gethash '(1 version) appkit-media--previous-file-presentations))
+      (should (gethash '(1 version) owner)))))
 
 (ert-deftest appkit-media-horizontal-strip-defers-rasterization ()
   "Offscreen strips retain usable hotspot geometry without allocating a raster."

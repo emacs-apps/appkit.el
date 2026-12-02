@@ -1169,6 +1169,30 @@
          :type 'user-error))
       (should-not opened))))
 
+(ert-deftest appkit-media-transfer-status-is-available-for-http-failures ()
+  (let ((reason (appkit-media--async-error-text
+                 (make-plz-error :response (make-plz-response :status 429 :body "private response")))))
+    (should (= 429 (appkit-media-transfer-http-status reason)))
+    (should (equal reason "HTTP 429"))
+    (should-not (appkit-media-transfer-http-status (appkit-media--async-error-text '(error "invalid"))))))
+
+(ert-deftest appkit-media-acquisition-rejects-content-before-publishing ()
+  (let* ((directory (make-temp-file "appkit-validation" t))
+         (source (expand-file-name "source" directory)) (target (expand-file-name "target" directory))
+         (input (appkit-media-acquisition-create
+                 (appkit-media-resource-create :file source) target
+                 :validate-file (lambda (file) (should (file-regular-p file)) nil)))
+         reason)
+    (unwind-protect
+        (progn
+          (with-temp-file source (insert "invalid"))
+          (with-temp-file target (insert "original"))
+          (appkit-media-acquisition-start nil input #'ignore (lambda (_) (ert-fail "Accepted file"))
+                                          (lambda (error) (setq reason error)))
+          (should (string-match-p "validation" reason))
+          (should (equal (with-temp-buffer (insert-file-contents target) (buffer-string)) "original")))
+      (delete-directory directory t))))
+
 (ert-deftest appkit-media-acquisition-starter-returns-transport-cancellation ()
   (let* ((resource '((url . "https://example.invalid/file.bin")))
          (input

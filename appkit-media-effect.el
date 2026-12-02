@@ -22,16 +22,19 @@
   "Owned input for one atomic media acquisition."
   resource
   target
-  headers)
+  headers
+  options)
 
-(cl-defun appkit-media-acquisition-create (resource target &key headers)
+(cl-defun appkit-media-acquisition-create (resource target &key headers validate-file max-time (allow-redirects t))
   "Create owned media acquisition input for RESOURCE at TARGET.
 
 HEADERS are copied and validated by the transport when the Effect starts."
   (appkit-media--acquisition-create
    :resource (copy-tree (appkit-media-resource-normalize resource))
    :target (expand-file-name target)
-   :headers (copy-tree headers)))
+   :headers (copy-tree headers)
+   :options (list :validate-file validate-file :max-time max-time
+                  :allow-redirects allow-redirects)))
 
 (defun appkit-media-acquisition-start
     (_context input _observe resolve reject)
@@ -40,11 +43,12 @@ HEADERS are copied and validated by the transport when the Effect starts."
 Return a transport cancellation capability, or nil after synchronous
 settlement."
   (let ((transfer
-         (appkit-media-copy-or-download-resource-async
+         (apply #'appkit-media-copy-or-download-resource-async
           (appkit-media-acquisition-resource input)
           (appkit-media-acquisition-target input)
           resolve reject
-          :headers (appkit-media-acquisition-headers input))))
+          :headers (appkit-media-acquisition-headers input)
+          (appkit-media-acquisition-options input))))
     (when (appkit-media-transfer-p transfer)
       (appkit-cancellation-create
        :kind 'transport

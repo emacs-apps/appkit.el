@@ -13,6 +13,12 @@
           preview-buffer
         (funcall original name inhibit-buffer-hooks)))))
 
+(defun appkit-media-video-test--write-frame (file)
+  "Write the header of a 1 by 1 JPEG as simulated extractor output."
+  (with-temp-file file
+    (set-buffer-multibyte nil)
+    (insert (unibyte-string #xff #xd8 #xff #xc0 0 11 8 0 1 0 1 1 1 0 0 #xff #xd9))))
+
 (ert-deftest appkit-media-video-poster-cache-follows-size-not-autoplay ()
   (let ((appkit-media-inline-animation-enabled t)
         (appkit-media-preview-max-width 460)
@@ -95,7 +101,7 @@
           (appkit-media-cancel-video-preview 'first)
           (should (= 2 (length processes)))
           (should-not (file-exists-p (cadr partials)))
-          (with-temp-file (car partials) (insert "poster"))
+          (appkit-media-video-test--write-frame (car partials))
           (cl-letf (((symbol-function 'process-status) (lambda (_) 'exit))
                     ((symbol-function 'process-exit-status) (lambda (_) 0)))
             ;; A late completion from the cancelled job cannot affect the new file.
@@ -158,7 +164,7 @@
                      (let* ((command (plist-get properties :command))
                             (target (car (last command)))
                             (sentinel (plist-get properties :sentinel)))
-                       (with-temp-file target (insert "preview"))
+                       (appkit-media-video-test--write-frame target)
                        (funcall sentinel :instant-process "finished\n")
                        :instant-process)))
                   ((symbol-function 'process-status)
