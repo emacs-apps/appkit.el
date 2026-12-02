@@ -161,13 +161,10 @@ When NAMESPACE is nil, clear every decorated preview."
     (list 'poster (plist-get properties :appkit-media-poster-layout)
           (plist-get properties :base-uri) (plist-get properties :appkit-media-file-version)))
    ((plist-get properties :file)
-    (let ((file (plist-get properties :file)))
-      (when-let* ((path (expand-file-name file))
-                  (attrs (file-attributes path)))
-        (list 'file path (file-attribute-modification-time attrs)
-              (file-attribute-size attrs)))))
-   (t (when-let* ((data (plist-get properties :data)))
-      (list 'data data (plist-get properties :type))))))
+    (when-let* ((version (appkit-media-file-version (plist-get properties :file))))
+      (cons 'file version)))
+   ((plist-get properties :data)
+    (list 'data (plist-get properties :data) (plist-get properties :type)))))
 
 (defun appkit-media--decoration-svg (image source size filter overlay dim play-icon)
   "Render IMAGE from SOURCE at SIZE with FILTER, OVERLAY, DIM and PLAY-ICON."
@@ -211,7 +208,17 @@ POSTER-ONLY drops playback and slot metadata, e.g. for an unrevealed spoiler."
               (props (cdr image))
               (source (appkit-media--decoration-source-key props)))
     (let* ((fitted (plist-get props :appkit-media-preview-size))
-           (size (and fitted (appkit-media-preview-display-size fitted)))
+           (layout (plist-get props :appkit-media-poster-layout))
+           (size (or (and fitted (appkit-media-preview-display-size fitted))
+                     ;; Crop and circle SVGs carry their authored pixel budget.
+                     ;; Reuse it while their explicit sizing still matches.
+                     (and layout (= (or (plist-get props :scale) 1) 1)
+                          (equal (plist-get props :height) (nth 2 layout))
+                          (or (null (plist-get props :width))
+                              (equal (plist-get props :width) (nth 1 layout)))
+                          (not (cl-some (lambda (p) (plist-get props p))
+                                        '(:rotation :crop :max-width :max-height :relief :margin)))
+                          (cons (nth 1 layout) (nth 2 layout)))))
            ;; External descriptors may have no fitted dimensions.  Look up
            ;; their geometry inputs before asking Emacs to measure on a miss.
            (geometry (or size

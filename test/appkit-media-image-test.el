@@ -3,6 +3,7 @@
 (require 'ert)
 (require 'cl-lib)
 (require 'appkit-media-image)
+(require 'appkit-media-video)
 
 (ert-deftest appkit-media-inline-image-rendering-detects-supported-types ()
   (cl-letf (((symbol-function 'display-images-p) (lambda (&rest _) t))
@@ -177,7 +178,10 @@
                    (interactive (appkit-media-cropped-preview-image-from-file
                                  file 40 60 '(1 2 3 4) :slot-key 'left :resource nil))
                    (xml (plist-get (cdr image) :data))
-                   (decorated (appkit-media-decorate-preview-image image :play-icon t)))
+                   (decorated
+                    (cl-letf (((symbol-function 'image-size)
+                               (lambda (&rest _) (ert-fail "Measured an authored crop"))))
+                      (appkit-media-decorate-preview-image image :play-icon t))))
               (should (= 3 (plist-get (cdr image) :appkit-media-nslices)))
               (should (equal (nth 5 (plist-get (cdr image) :appkit-media-poster-layout)) '(4 1 34 56)))
               (should (string-match-p "xMidYMid slice" xml))

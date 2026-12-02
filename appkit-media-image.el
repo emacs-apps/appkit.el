@@ -668,7 +668,8 @@ BACKGROUND applies to opaque Canvas posters.  PROBE is FILE's image metadata."
          (key (list (or (plist-get probe :version) file) width height fit background)))
     (or (gethash key appkit-media--thumbnail-cache)
         (when-let* ((poster (if static
-                                (appkit-media--raster-poster file width height fit 'rounded)
+                                (appkit-media--raster-poster file width height fit 'rounded nil
+                                                            :appkit-media-file-version (plist-get probe :version))
                               (video-canvas-create width height "#999999"))))
           (let ((thumbnail (appkit-media--thumbnail-create
                             :source file :width width :height height :animated-p animated
