@@ -33,8 +33,7 @@
 (require 'video-source)
 
 (declare-function video-canvas-copy "video-runtime" (image))
-(declare-function video-source-poster
-                  "video-runtime" (source width height &rest args))
+(declare-function video-native-canvas-copy "video-module" (source destination))
 (declare-function video-canvas-create "video-runtime" (width height &optional background))
 (declare-function video-background-color "video-runtime" (&optional buffer position window))
 (declare-function video-native-canvas-fill "video-module"
@@ -575,6 +574,31 @@ Do not mutate the returned descriptor.  Rasterization is deferred to display."
 (defvar appkit-media--thumbnail-active nil)
 (defvar appkit-media--thumbnail-timer nil)
 
+(cl-defstruct (appkit-media--poster-frame (:constructor appkit-media--poster-frame-create))
+  canvas copies)
+
+(defvar appkit-media--poster-frames (make-hash-table :test #'eq :weakness 'key)
+  "One-shot frames shared by their independently sized native Canvas copies.")
+
+(defun appkit-media--copy-canvas (image)
+  "Copy IMAGE's pixels and geometry, including a first frame still in flight."
+  (let ((copy (video-canvas-copy image)))
+    (when-let* ((frame (gethash image appkit-media--poster-frames)))
+      (puthash copy frame appkit-media--poster-frames)
+      (when-let* ((copies (appkit-media--poster-frame-copies frame)))
+        (puthash copy t copies)))
+    copy))
+
+(defun appkit-media--publish-poster (canvas)
+  "Publish CANVAS's finished first frame to any surviving occurrence copies."
+  (when-let* ((frame (gethash canvas appkit-media--poster-frames))
+              (copies (appkit-media--poster-frame-copies frame)))
+    (setf (appkit-media--poster-frame-copies frame) nil)
+    (maphash (lambda (copy _)
+               (video-native-canvas-copy (appkit-media--poster-frame-canvas frame) copy)
+               (canvas-refresh copy))
+             copies)))
+
 (defun appkit-media--thumbnail-schedule ()
   "Coalesce asynchronous poster work outside rendering and redisplay."
   (unless (timerp appkit-media--thumbnail-timer)
@@ -603,7 +627,9 @@ Do not mutate the returned descriptor.  Rasterization is deferred to display."
                    (height (appkit-media--thumbnail-height thumbnail)))
               (video-native-canvas-fill canvas width height 0 0 width height #x993333)
               (canvas-refresh canvas))
-            (message "Thumbnail unavailable: %s" error)))
+            (message "Thumbnail unavailable: %s" error))
+          (appkit-media--publish-poster
+           (appkit-media--thumbnail-poster (appkit-media--thumbnail-job-thumbnail job))))
       (setq appkit-media--thumbnail-active (delq job appkit-media--thumbnail-active))
       (when appkit-media--thumbnail-waiting (appkit-media--thumbnail-schedule)))))
 
@@ -643,7 +669,10 @@ Do not mutate the returned descriptor.  Rasterization is deferred to display."
                       (video-session-inline-create
                        session width height
                        :fit (appkit-media--thumbnail-fit thumbnail)
-                       :corner-radius (/ (min width height) 5.0)
+                       :corner-radius (if (plist-get (cdr (appkit-media--thumbnail-poster thumbnail))
+                                                     :video-static-poster)
+                                          0
+                                        (/ (min width height) 5.0))
                        :canvas (appkit-media--thumbnail-poster thumbnail)
                        :controls-p nil
                        :visible-function (lambda (_) t)
@@ -689,6 +718,16 @@ SHAPE optionally clips to `circle', `rounded' or `rect' within BOUNDS
            :ascent 'center :scale 1.0 :appkit-media-intrinsic-size (cons width height)
            :appkit-media-poster-layout layout properties)))
 
+(defun appkit-media--queue-first-frame (thumbnail)
+  "Queue one asynchronous draw into THUMBNAIL's poster."
+  (let ((cell (list (appkit-media--thumbnail-job-create :thumbnail thumbnail))))
+    (if appkit-media--thumbnail-waiting
+        (setcdr appkit-media--thumbnail-tail cell)
+      (setq appkit-media--thumbnail-waiting cell))
+    (setq appkit-media--thumbnail-tail cell))
+  (add-hook 'video-player-error-hook #'appkit-media--thumbnail-error)
+  (appkit-media--thumbnail-schedule))
+
 (defun appkit-media--thumbnail-get (file width height fit &optional background probe)
   "Return FILE's shared poster plan for WIDTH, HEIGHT and FIT.
 BACKGROUND applies to opaque Canvas posters.  PROBE is FILE's image metadata."
@@ -711,13 +750,7 @@ BACKGROUND applies to opaque Canvas posters.  PROBE is FILE's image metadata."
             (setf (plist-get (cdr poster) :width) (cons (/ (float width) height) 'ch)
                   (plist-get (cdr poster) :height) '(1 . ch))
             (unless static
-              (let ((cell (list (appkit-media--thumbnail-job-create :thumbnail thumbnail))))
-                (if appkit-media--thumbnail-waiting
-                    (setcdr appkit-media--thumbnail-tail cell)
-                  (setq appkit-media--thumbnail-waiting cell))
-                (setq appkit-media--thumbnail-tail cell))
-              (add-hook 'video-player-error-hook #'appkit-media--thumbnail-error)
-              (appkit-media--thumbnail-schedule))
+              (appkit-media--queue-first-frame thumbnail))
             (puthash key thumbnail appkit-media--thumbnail-cache))))))
 
 (cl-defstruct (appkit-media--image-binding
@@ -849,7 +882,7 @@ Use distinct keys for repeated media in a row, or nil to disable retention.
 CACHE-KEY identifies content independently of expiring source URLs."
   (when image
     (let* ((copy (if (eq (plist-get (cdr image) :type) 'canvas)
-                     (video-canvas-copy image)
+                     (appkit-media--copy-canvas image)
                    (cons 'image (copy-sequence (cdr image)))))
            (file (alist-get 'file resource))
            (thumbnail (plist-get (cdr image) :appkit-media-thumbnail))
@@ -969,7 +1002,7 @@ pixel buffers.  Other image descriptors are copied as before."
          (cond
           ((not (eq (plist-get (cdr-safe image) :type) 'canvas))
            (cons 'image (copy-sequence (cdr-safe image))))
-          ((plist-get (cdr image) :video-static-poster) (video-canvas-copy image))
+          ((plist-get (cdr image) :video-static-poster) (appkit-media--copy-canvas image))
           (t image))))
     (setf (plist-get (cdr render-image) :height) height)
     (unless (eq render-image image)
@@ -1182,21 +1215,32 @@ ACTION and HELP-ECHO apply to either the visual or its text."
       (appkit-ui-append-face start (point) (if loading 'shadow unavailable-face)))))
 
 (defun appkit-media-lottie-poster (file max-height &optional max-width probe)
-  "Return a drawn static Canvas poster for local Lottie FILE.
+  "Return a Canvas poster for local Lottie FILE and queue its first frame.
 Fit the intrinsic geometry within MAX-HEIGHT and optional MAX-WIDTH pixels.
-Renderer errors propagate; displays without Canvas return nil."
+Occurrences display their final geometry while the native decoder prepares."
   (when (and (display-graphic-p) (image-type-available-p 'canvas))
-    (require 'video-runtime)
+    (require 'video-inline)
     (let* ((metadata (or probe (appkit-media-image-probe file)))
            (width (plist-get metadata :width))
            (height (plist-get metadata :height))
            (scale (min (/ (float (max 1 max-height)) height)
                        (if max-width (/ (float (max 1 max-width)) width)
                          most-positive-fixnum)))
-           (poster (video-source-poster
-                    file (max 1 (round (* width scale)))
-                    (max 1 (round (* height scale))))))
-      poster)))
+           (w (max 1 (round (* width scale))))
+           (h (max 1 (round (* height scale))))
+           (background (video-background-color)))
+      (appkit-media-cached-file-presentation
+       (or (plist-get metadata :version) file) (list 'lottie w h background)
+       (lambda ()
+         (let ((poster (video-canvas-create w h background)))
+           (setf (plist-get (cdr poster) :video-static-poster) t)
+           (puthash poster (appkit-media--poster-frame-create
+                            :canvas poster :copies (make-hash-table :test #'eq :weakness 'key))
+                    appkit-media--poster-frames)
+           (appkit-media--queue-first-frame
+            (appkit-media--thumbnail-create :source file :width w :height h
+                                            :fit 'contain :poster poster :background background))
+           poster))))))
 
 (defun appkit-media--prepare-file-image (image file options probe)
   "Attach playback OPTIONS to IMAGE, using FILE as the default resource."
