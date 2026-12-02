@@ -38,18 +38,56 @@
   "Return the pixel size of an avatar occupying exactly two text lines."
   (* 2 (appkit-chat-avatar-line-pixel-height)))
 
-(defun appkit-chat-avatar-resize-image (image pixel-size)
-  "Return avatar IMAGE normalized to square PIXEL-SIZE.
+(defun appkit-chat-avatar--pixel-size-p (size)
+  "Whether SIZE is a positive integer pixel pair."
+  (and (consp size)
+       (integerp (car size)) (integerp (cdr size))
+       (> (min (car size) (cdr size)) 0)))
 
-Avatar sources are expected to be square.  Both axes are deliberately set so
-malformed non-square sources cannot destabilize two-line layout geometry."
-  (when (appkit-media-image-object-valid-p image)
-    (let* ((type (car image))
-           (properties (copy-sequence (cdr image))))
-      (setq properties (plist-put properties :width pixel-size))
-      (setq properties (plist-put properties :height pixel-size))
-      (setq properties (plist-put properties :ascent 'center))
-      (cons type properties))))
+(defun appkit-chat-avatar--size (image &optional aspect-only)
+  "Return IMAGE's (WIDTH . HEIGHT) on its render frame, or nil.
+When ASPECT-ONLY is non-nil, only the ratio of the two axes is needed."
+  (when (eq (car-safe image) 'image)
+    (let* ((frame (appkit-chat-avatar--render-frame))
+           (props (cdr image))
+           (intrinsic (plist-get props :appkit-media-intrinsic-size))
+           (width (plist-get props :width))
+           (height (plist-get props :height)))
+      (cond
+       ((and intrinsic
+             (not (and (display-images-p frame)
+                       (image-type-available-p (plist-get props :type)))))
+        nil)
+       ((and (appkit-chat-avatar--pixel-size-p intrinsic)
+             (equal (plist-get props :scale) 1.0)
+             (not (or (plist-get props :margin) (plist-get props :relief)
+                      (plist-get props :rotation) (plist-get props :max-width)
+                      (plist-get props :max-height)))
+             (or aspect-only (and (null width) (null height))
+                 (appkit-chat-avatar--pixel-size-p (cons width height))))
+        (if (or aspect-only (null width)) intrinsic (cons width height)))
+       (t (let ((size (ignore-errors (image-size image t frame))))
+            (and (appkit-chat-avatar--pixel-size-p size) size)))))))
+
+(defun appkit-chat-avatar--with-height (image height)
+  "Return IMAGE at HEIGHT, or nil if its backing pixels are unavailable."
+  (when (eq (car-safe image) 'image)
+    ;; Snapshotting a static Canvas requires a live native pixel store.
+    (ignore-errors (appkit-media-image-with-height image height))))
+
+(defun appkit-chat-avatar--square-image (image pixel-size)
+  "Size both axes of IMAGE to PIXEL-SIZE, preserving its Canvas pixels."
+  (when-let* ((sized (appkit-chat-avatar--with-height image pixel-size)))
+    (setf (plist-get (cdr sized) :width) pixel-size
+          (plist-get (cdr sized) :ascent) 'center)
+    sized))
+
+(defun appkit-chat-avatar-resize-image (image pixel-size)
+  "Return renderable IMAGE normalized to square PIXEL-SIZE.
+Both axes are set so non-square avatars cannot destabilize row geometry."
+  (when-let* ((sized (appkit-chat-avatar--square-image image pixel-size))
+              ((appkit-chat-avatar--size sized)))
+    sized))
 
 (defun appkit-chat-avatar--fit-text (text width)
   "Return TEXT truncated or padded to exactly WIDTH columns."
@@ -60,35 +98,13 @@ malformed non-square sources cannot destabilize two-line layout geometry."
         (concat trimmed (make-string (- target trim-width) ?\s))
       trimmed)))
 
-(defun appkit-chat-avatar--image-text (image slice-index)
-  "Return textual fallback stored on IMAGE for SLICE-INDEX."
-  (let ((text (and (consp image)
-                   (plist-get (cdr image) :appkit-chat-avatar-text))))
-    (cond
-     ((stringp text) text)
-     ((and (listp text)
-           (integerp slice-index)
-           (>= slice-index 0)
-           (< slice-index (length text)))
-      (nth slice-index text))
-     (t nil))))
-
-(defun appkit-chat-avatar-image-char-width (image)
-  "Return IMAGE's rendered width in text columns."
-  (or (and (consp image)
-           (let ((width (plist-get (cdr image)
-                                   :appkit-chat-avatar-char-width)))
-             (and (integerp width) (> width 0) width)))
-      (let* ((size (and (appkit-media-image-object-valid-p image)
-                        (ignore-errors
-                          (image-size image t
-                                      (appkit-chat-avatar--render-frame)))))
-             (width-pixels (and (consp size) (car size)))
-             (char-width (appkit-geometry-column-pixel-width)))
-        (max 1
-             (if (numberp width-pixels)
-                 (ceiling (/ (float width-pixels) (float char-width)))
-               1)))))
+(defun appkit-chat-avatar-image-char-width (image &optional pixel-width)
+  "Return IMAGE's rendered width in text columns, using PIXEL-WIDTH if known."
+  (let ((declared (plist-get (cdr-safe image) :appkit-chat-avatar-char-width)))
+    (if (and (integerp declared) (> declared 0))
+        declared
+      (let ((pixels (or pixel-width (car-safe (appkit-chat-avatar--size image)) 0)))
+        (max 1 (ceiling pixels (appkit-geometry-column-pixel-width)))))))
 
 (defun appkit-chat-avatar-one-line-string (image fallback)
   "Return avatar IMAGE displayed at one current text line, or FALLBACK.
@@ -96,100 +112,24 @@ malformed non-square sources cannot destabilize two-line layout geometry."
 Character-relative sizing follows text zoom without changing the cached
 descriptor.  Preserve the source aspect ratio and fit the underlying text
 to the rendered width; add no visible padding or separator."
-  (if (not (appkit-media-image-object-valid-p image))
-      fallback
-    (let* ((render-image
-            (appkit-media-image-with-height
-             image (appkit-media-ch-height-spec 1)))
-           (properties (cdr render-image)))
-      (dolist (property '(:width :max-width :max-height
-                          :appkit-chat-avatar-char-width))
-        (cl-remf properties property))
-      (setq properties (plist-put properties :scale 1.0))
-      (setcdr render-image properties)
-      (let* ((size (image-size render-image t
-                               (appkit-chat-avatar--render-frame)))
-             ;; `image-size' measures ch units at frame scale, not text zoom.
-             (columns
-              (max 1 (ceiling
-                      (/ (* (car size)
-                            (float (appkit-geometry-default-line-pixel-height)))
-                         (* (cdr size)
-                            (appkit-geometry-column-pixel-width)))))))
-        (appkit-media-image-display-string
-         render-image (appkit-chat-avatar--fit-text fallback columns))))))
+  (or (when-let* ((render-image (appkit-chat-avatar--with-height image (appkit-media-ch-height-spec 1))))
+        (let ((properties (cdr render-image)))
+          (dolist (property '(:width :max-width :max-height :appkit-chat-avatar-char-width))
+            (cl-remf properties property))
+          (setq properties (plist-put properties :scale 1.0))
+          (setcdr render-image properties)
+          (when-let* ((size (appkit-chat-avatar--size render-image t)))
+            ;; `image-size' measures ch units at frame scale, not text zoom.
+            (let ((columns (max 1 (ceiling (* (car size) (appkit-geometry-default-line-pixel-height))
+                                           (* (cdr size) (appkit-geometry-column-pixel-width))))))
+              (appkit-media-image-display-string
+               render-image (appkit-chat-avatar--fit-text fallback columns))))))
+      fallback))
 
-(cl-defun appkit-chat-avatar--prepare-image
-    (image fallback &key pixel-size resize slice-height)
-  "Return IMAGE decorated for two-line slicing.
-
-FALLBACK supplies the textual first slice.  PIXEL-SIZE is used when RESIZE is
-non-nil.  SLICE-HEIGHT overrides the inferred one-line pixel height."
-  (let* ((target-size (or pixel-size
-                          (appkit-chat-avatar-two-line-pixel-size)))
-         (base-image (if resize
-                         (appkit-chat-avatar-resize-image image target-size)
-                       image)))
-    (when (appkit-media-image-object-valid-p base-image)
-      (let* ((size (ignore-errors
-                     (image-size base-image t
-                                 (appkit-chat-avatar--render-frame))))
-             (height-pixels (or (and (consp size) (cdr size)) target-size))
-             (width-pixels (or (and (consp size) (car size)) target-size))
-             (width-chars (appkit-chat-avatar-image-char-width base-image))
-             (effective-slice-height
-              (or slice-height
-                  (and (consp base-image)
-                       (plist-get (cdr base-image)
-                                  :appkit-chat-avatar-slice-height))
-                  (max 1 (floor (/ (float height-pixels) 2)))))
-             (type (car base-image))
-             (properties (copy-sequence (cdr base-image)))
-             (top-text (appkit-chat-avatar--fit-text fallback width-chars))
-             (bottom-text (make-string width-chars ?\u00a0)))
-        (setq properties
-              (plist-put properties :appkit-chat-avatar-char-width width-chars))
-        (setq properties
-              (plist-put properties :appkit-chat-avatar-pixel-width
-                         width-pixels))
-        (setq properties
-              (plist-put properties :appkit-chat-avatar-slice-height
-                         effective-slice-height))
-        (setq properties
-              (plist-put properties :appkit-chat-avatar-text
-                         (list top-text bottom-text)))
-        (cons type properties)))))
-
-(defun appkit-chat-avatar--slice-display (image slice-index)
-  "Return an Emacs display specification for IMAGE SLICE-INDEX."
-  (when (appkit-media-image-object-valid-p image)
-    (let* ((size (ignore-errors
-                   (image-size image t (appkit-chat-avatar--render-frame))))
-           (height (and (consp size) (cdr size)))
-           (slice-height (or (and (consp image)
-                                  (plist-get
-                                   (cdr image)
-                                   :appkit-chat-avatar-slice-height))
-                             (and (numberp height)
-                                  (max 1 (floor (/ (float height) 2))))))
-           (slice-y (and slice-height (* slice-height slice-index)))
-           (remaining (and (numberp height) slice-y (- height slice-y)))
-           (visible-height (and slice-height
-                                (if (numberp remaining)
-                                    (max 1 (min slice-height remaining))
-                                  slice-height))))
-      (when (and slice-y visible-height)
-        (list (list 'slice 0 slice-y 1.0 visible-height) image)))))
-
-(defun appkit-chat-avatar--slice-string (image slice-index)
-  "Return a display string for IMAGE SLICE-INDEX."
-  (let* ((text (or (appkit-chat-avatar--image-text image slice-index)
-                   (make-string
-                    (appkit-chat-avatar-image-char-width image) ?\s)))
-         (display (appkit-chat-avatar--slice-display image slice-index)))
-    (if display
-        (propertize text 'display display 'rear-nonsticky '(display))
-      text)))
+(defun appkit-chat-avatar--slice-string (image text top height)
+  "Display HEIGHT pixels of IMAGE starting at TOP in TEXT."
+  (propertize text 'display (list (list 'slice 0 top 1.0 height) image)
+              'rear-nonsticky '(display)))
 
 (defun appkit-chat-avatar--pixel-spacer-string (columns pixel-width)
   "Return fallback text spanning COLUMNS columns.
@@ -225,20 +165,23 @@ When RESIZE is non-nil, resize IMAGE to square PIXEL-SIZE before slicing."
                                  (not (string-empty-p fallback)))
                             fallback
                           "@"))
-         (prepared (appkit-chat-avatar--prepare-image
-                    image fallback-text
-                    :pixel-size pixel-size
-                    :resize resize
-                    :slice-height slice-height)))
-    (if prepared
-        (let* ((width (appkit-chat-avatar-image-char-width prepared))
-               (pixel-width
-                (plist-get (cdr prepared)
-                           :appkit-chat-avatar-pixel-width))
-               (header (concat
-                        (appkit-chat-avatar--slice-string prepared 0) " "))
-               (first-body (concat
-                            (appkit-chat-avatar--slice-string prepared 1) " "))
+         (sized (if resize
+                    (appkit-chat-avatar--square-image
+                     image (or pixel-size (appkit-chat-avatar-two-line-pixel-size)))
+                  image))
+         (size (appkit-chat-avatar--size sized)))
+    (if size
+        (let* ((pixel-width (car size))
+               (height (cdr size))
+               (width (appkit-chat-avatar-image-char-width sized pixel-width))
+               (split (or slice-height (plist-get (cdr sized) :appkit-chat-avatar-slice-height)
+                          (max 1 (floor height 2))))
+               (header (concat (appkit-chat-avatar--slice-string
+                                sized (appkit-chat-avatar--fit-text fallback-text width) 0 (min split height))
+                               " "))
+               (first-body (concat (appkit-chat-avatar--slice-string
+                                    sized (make-string width ?\u00a0) split (max 1 (min split (- height split))))
+                                   " "))
                (normalized-width (max (1+ width)
                                       (string-width header)
                                       (string-width first-body)))
