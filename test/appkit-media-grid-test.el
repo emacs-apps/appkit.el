@@ -11,7 +11,7 @@
 (defmacro appkit-media-grid-test--with-geometry (&rest body)
   "Run BODY with deterministic text-line and image geometry."
   (declare (indent 0) (debug t))
-  `(cl-letf (((symbol-function 'appkit-media--char-pixel-height)
+  `(cl-letf (((symbol-function 'appkit-geometry-default-line-pixel-height)
               (lambda () 10))
              ((symbol-function 'image-size)
               (lambda (image &rest _)
@@ -140,7 +140,7 @@
 (ert-deftest appkit-media-grid-does-not-decode-images-unless-padding-is-used ()
   (with-temp-buffer
     (let ((measurements 0))
-      (cl-letf (((symbol-function 'appkit-media--char-pixel-height) (lambda () 10))
+      (cl-letf (((symbol-function 'appkit-geometry-default-line-pixel-height) (lambda () 10))
                 ((symbol-function 'image-size)
                  (lambda (image &rest _)
                    (cl-incf measurements) (cons (plist-get (cdr image) :width) 1))))

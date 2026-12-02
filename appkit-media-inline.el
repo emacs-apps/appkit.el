@@ -50,9 +50,6 @@
 (defvar-local appkit-media--inline-change nil
   "Character modification tick and hosts intersecting the pending change.")
 
-(defvar-local appkit-media--inline-start-timer nil
-  "Coalesced post-render autoplay timer for this buffer.")
-
 (defvar-local appkit-media--inline-prune-tick nil
   "Last character tick accounted for by normal modification hooks.")
 
@@ -136,7 +133,9 @@ Their owner handle, pending resolver and playback lease remain owned.")
     (when (buffer-live-p (appkit-media-inline-host-buffer host))
       (with-current-buffer (appkit-media-inline-host-buffer host)
         (setq appkit-media--inline-hosts (delq host appkit-media--inline-hosts)
-              appkit-media--inline-parked (delq host appkit-media--inline-parked))))
+              appkit-media--inline-parked (delq host appkit-media--inline-parked))
+        (unless (or appkit-media--inline-hosts appkit-media--inline-parked)
+          (appkit-media--inline-set-hooks nil))))
     (mapc #'delete-overlay overlays)
     (unwind-protect
         (when (and handle (appkit-handle-alive-p handle))
@@ -144,6 +143,12 @@ Their owner handle, pending resolver and playback lease remain owned.")
       (unwind-protect
           (when cancel (funcall cancel))
         (when inline (appkit-media-video-inline-close inline))))))
+
+(defun appkit-media-inline-release-files (paths)
+  "Release hosts in this buffer whose local resource file belongs to PATHS."
+  (dolist (host (append appkit-media--inline-hosts appkit-media--inline-parked))
+    (when (member (alist-get 'file (appkit-media-inline-host-resource host)) paths)
+      (appkit-media--inline-close host))))
 
 (defun appkit-media--inline-retainable-p (host)
   "Whether HOST may survive its exact owner's current render."
@@ -163,7 +168,7 @@ Continue releasing other hosts even if a resolver cancellation fails."
   "Detach retainable HOST's spans, or close it when truly removed."
   (if (not (appkit-media--inline-retainable-p host))
       (appkit-media--inline-close host)
-    (unless (memq host appkit-media--inline-parked)
+    (when (appkit-media-inline-host-overlays host)
       (let ((overlays (appkit-media-inline-host-overlays host))
             (buffer (current-buffer)))
         (setf (appkit-media-inline-host-parked host) t
@@ -178,19 +183,20 @@ Continue releasing other hosts even if a resolver cancellation fails."
                          (when (buffer-live-p buffer)
                            (with-current-buffer buffer
                              (appkit-media--inline-release-parked))))))
-        (setq appkit-media--inline-parked
-              (append appkit-media--inline-parked (list host)))))))
+        (push host appkit-media--inline-parked)))))
 
 (defun appkit-media--inline-hosts-in-region (start end)
   "Return distinct owned hosts whose overlays intersect START..END."
-  (let (hosts)
+  (let ((seen (make-hash-table :test #'eq)) hosts)
     (dolist (overlay (overlays-in start end))
       (when-let* ((host (overlay-get overlay 'appkit-media-inline-host))
                   ((appkit-media-inline-host-p host))
                   ((memq overlay (appkit-media-inline-host-overlays host)))
                   ((< (overlay-start overlay) end))
                   ((> (overlay-end overlay) start)))
-        (unless (memq host hosts) (push host hosts))))
+        (unless (gethash host seen)
+          (puthash host t seen)
+          (push host hosts))))
     hosts))
 
 (defun appkit-media--inline-prune (&optional force)
@@ -239,9 +245,6 @@ close their inline before the reap below decides between park and close."
 
 (defun appkit-media--inline-release-all ()
   "Retire all hosts before this buffer changes mode or dies."
-  (when (timerp appkit-media--inline-start-timer)
-    (cancel-timer appkit-media--inline-start-timer))
-  (setq appkit-media--inline-start-timer nil)
   (appkit-media--inline-close-hosts
    (delete-dups (append appkit-media--inline-hosts appkit-media--inline-parked))))
 
@@ -298,26 +301,28 @@ close their inline before the reap below decides between park and close."
              (appkit-media-inline-host-occurrence host)))
        :appkit-media-thumbnail)))
 
-(defun appkit-media--inline-refresh-thumbnail (host)
+(defun appkit-media--inline-refresh-thumbnail (host &optional visible)
   "Reselect HOST's frozen poster when its effective background changes.
 This only queues a bounded first-frame job; it never decodes synchronously."
-  (when (and (not (appkit-media-inline-host-inline host))
-             (appkit-media--inline-visible-p host))
-    (when-let* ((thumbnail (appkit-media--inline-thumbnail host)))
-      (let ((background
-             (video-background-color
-              (appkit-media-inline-host-buffer host)
-              (overlay-start (car (appkit-media-inline-host-overlays host))))))
-        (unless (equal background (appkit-media--thumbnail-background thumbnail))
-          (setq thumbnail
-                (appkit-media--thumbnail-get
-                 (appkit-media--thumbnail-source thumbnail)
-                 (appkit-media--thumbnail-width thumbnail)
-                 (appkit-media--thumbnail-height thumbnail)
-                 (appkit-media--thumbnail-fit thumbnail) background))
-          (setf (appkit-media-inline-host-thumbnail host) thumbnail)
-          (appkit-media--inline-show-canvas
-           host nil (appkit-media--thumbnail-poster thumbnail)))))))
+  (when-let* (((not (appkit-media-inline-host-inline host)))
+              (thumbnail (appkit-media--inline-thumbnail host))
+              ((appkit-media--thumbnail-background thumbnail))
+              (window (or visible (appkit-media--inline-visible-p host))))
+    (let ((background
+           (video-background-color
+            (appkit-media-inline-host-buffer host)
+            (overlay-start (car (appkit-media-inline-host-overlays host)))
+            (and (windowp window) window))))
+      (unless (equal background (appkit-media--thumbnail-background thumbnail))
+        (setq thumbnail
+              (appkit-media--thumbnail-get
+               (appkit-media--thumbnail-source thumbnail)
+               (appkit-media--thumbnail-width thumbnail)
+               (appkit-media--thumbnail-height thumbnail)
+               (appkit-media--thumbnail-fit thumbnail) background))
+        (setf (appkit-media-inline-host-thumbnail host) thumbnail)
+        (appkit-media--inline-show-canvas
+         host nil (appkit-media--thumbnail-poster thumbnail))))))
 
 (defun appkit-media--inline-alive-p (host)
   "Whether HOST still owns a live or temporarily parked presentation."
@@ -372,7 +377,7 @@ proof of new content nor proof of the same content."
                               (and (eq owner (appkit-media-inline-host-owner candidate))
                                    (appkit-media--inline-alive-p candidate)
                                    (equal identity (appkit-media-inline-host-identity candidate))))
-                            appkit-media--inline-parked))))
+                            appkit-media--inline-parked :from-end t))))
       (setq appkit-media--inline-parked (delq host appkit-media--inline-parked))
       host)))
 
@@ -395,7 +400,7 @@ proof of new content nor proof of the same content."
       (pcase (plist-get geometry key)
         (`(,n . ch) (setf (plist-get (cdr poster) key) (ceiling (* n line))))
         (`(,n . cw) (setf (plist-get (cdr poster) key)
-                          (ceiling (* n (appkit-media--char-pixel-width))))))))
+                          (ceiling (* n (appkit-geometry-column-pixel-width))))))))
   (image-size poster t frame))
 
 (defun appkit-media--inline-display-size (host poster &optional intrinsic)
@@ -403,7 +408,7 @@ proof of new content nor proof of the same content."
 INTRINSIC supplies a composite scene's authored width and height.  Its
 aspect follows the same display height used by ordinary image occurrences."
   (let* ((thumbnail (appkit-media--inline-thumbnail host))
-         (line (appkit-media--char-pixel-height))
+         (line (appkit-geometry-default-line-pixel-height))
          (height-spec (plist-get (cdr poster) :height))
          (display-height
           (cond ((numberp height-spec) height-spec)
@@ -601,15 +606,14 @@ explicit INLINE-AUTOPLAY plan field."
          ('video (appkit-media-playback-inline-autoplay plan))
          (_ nil))))
 
-(defun appkit-media--inline-autoplay-p (host)
+(defun appkit-media--inline-autoplay-p (host &optional visible)
   "Return non-nil when HOST may start inline playback without activation."
   (let ((plan (appkit-media-inline-host-plan host)))
     (and (appkit-media--playback-inline-autoplay-p plan)
-         (appkit-media-inline-host-live-p host)
          (not (appkit-media-inline-host-autoplay-disabled-p host))
          (appkit-media-inline-host-resource host)
          (not (appkit-media-inline-host-inline host))
-         (appkit-media--inline-visible-p host)
+         (or visible (appkit-media--inline-visible-p host))
          (or (not (eq (appkit-media-playback-kind plan) 'image))
              (appkit-media-inline-host-animated host)))))
 
@@ -695,8 +699,9 @@ interactions use a viewer."
     (user-error "Canvas inline media is unavailable"))
   (appkit-media--inline-use host presentation))
 
-(defun appkit-media--inline-release-hidden ()
+(defun appkit-media--inline-release-hidden (&optional visible)
   "Release image playback outside every visible window.
+With VISIBLE, use this table of host windows for the current buffer only.
 Keep each host and its poster so returning to it can start a fresh player.
 A parked host is still inside a render transaction and keeps its lease."
   (dolist (host (copy-sequence appkit-media--inline-image-hosts))
@@ -706,7 +711,10 @@ A parked host is still inside a render transaction and keeps its lease."
         (setq appkit-media--inline-image-hosts
               (delq host appkit-media--inline-image-hosts)))
        ((and (not (appkit-media-inline-host-parked host))
-             (not (appkit-media--inline-visible-p host)))
+             (if visible
+                 (and (eq (current-buffer) (appkit-media-inline-host-buffer host))
+                      (not (gethash host visible)))
+               (not (appkit-media--inline-visible-p host))))
         (appkit-media-video-inline-close inline))))))
 
 (defun appkit-media--inline-schedule-release-hidden ()
@@ -726,41 +734,38 @@ A parked host is still inside a render transaction and keeps its lease."
 (defun appkit-media--inline-start-visible (&rest _ignored)
   "Start eligible visible media after committed buffer changes."
   (appkit-media--inline-prune)
-  ;; Free old pipelines before opening newly visible animations.
-  (appkit-media--inline-release-hidden)
-  ;; Inspect visible overlays, not every image retained in chat history.
-  (let (hosts)
-    (when (image-type-available-p 'canvas)
+  (when (and appkit-media--inline-hosts (image-type-available-p 'canvas))
+    (let ((visible (make-hash-table :test #'eq)))
       (dolist (window (get-buffer-window-list (current-buffer) nil t))
-        (when (display-graphic-p (window-frame window))
+        (when (and (display-graphic-p (window-frame window))
+                   (eq (frame-visible-p (window-frame window)) t))
           (dolist (host (appkit-media--inline-hosts-in-region
                          (window-start window) (or (window-end window) (point-max))))
-            (unless (memq host hosts) (push host hosts))))))
-    (dolist (host hosts)
-      (when (appkit-media-inline-host-live-p host)
-        (appkit-media--inline-refresh-thumbnail host))
-      (cond
-       ((not (appkit-media-inline-host-live-p host))
-        (appkit-media--inline-close host))
-       ((appkit-media--inline-autoplay-p host)
-        (condition-case err
-            (appkit-media--inline-use host 'inline)
-          (error
-           (setf (appkit-media-inline-host-autoplay-disabled-p host) t)
-           (message "Inline media unavailable: %s" (error-message-string err)))))))))
+            (unless (gethash host visible) (puthash host window visible)))))
+      ;; Release old players before admitting newly visible animations.
+      (appkit-media--inline-release-hidden visible)
+      (maphash
+       (lambda (host window)
+         (if (not (appkit-media-inline-host-live-p host))
+             (appkit-media--inline-close host)
+           (appkit-media--inline-refresh-thumbnail host window)
+           (when (appkit-media--inline-autoplay-p host window)
+             (condition-case err
+                 (appkit-media--inline-use host 'inline)
+               (error
+                (setf (appkit-media-inline-host-autoplay-disabled-p host) t)
+                (message "Inline media unavailable: %s" (error-message-string err)))))))
+       visible))))
 
-(defun appkit-media--inline-schedule-start ()
-  "Start visible media after the renderer yields, coalescing insertions."
-  (unless (timerp appkit-media--inline-start-timer)
-    (let ((buffer (current-buffer)))
-      (setq appkit-media--inline-start-timer
-            (run-at-time
-             0 nil
-             (lambda ()
-               (when (buffer-live-p buffer)
-                 (with-current-buffer buffer
-                   (setq appkit-media--inline-start-timer nil)
-                   (appkit-media--inline-start-visible)))))))))
+(defun appkit-media--inline-set-hooks (enable)
+  "Watch occurrence lifetime and visibility in this buffer when ENABLE is set."
+  (dolist (entry '((before-change-functions . appkit-media--inline-before-change)
+                   (after-change-functions . appkit-media--inline-reap)
+                   (kill-buffer-hook . appkit-media--inline-release-all)
+                   (change-major-mode-hook . appkit-media--inline-release-all)))
+    (if enable (add-hook (car entry) (cdr entry) nil t)
+      (remove-hook (car entry) (cdr entry) t)))
+  (video-inline-watch-visibility #'appkit-media--inline-start-visible (not enable)))
 
 (defun appkit-media--inline-attach (ranges occurrence owner)
   "Mount RANGES of OCCURRENCE, reclaiming OWNER's matching parked host."
@@ -846,15 +851,8 @@ A parked host is still inside a render transaction and keeps its lease."
           (setf (appkit-media-inline-host-overlays host)
                 (nreverse (appkit-media-inline-host-overlays host)))
           (setf (appkit-media-inline-host-parked host) nil)
+          (unless appkit-media--inline-hosts (appkit-media--inline-set-hooks t))
           (push host appkit-media--inline-hosts)
-          (add-hook 'before-change-functions #'appkit-media--inline-before-change nil t)
-          (add-hook 'after-change-functions #'appkit-media--inline-reap nil t)
-          (add-hook 'post-command-hook #'appkit-media--inline-start-visible nil t)
-          (add-hook 'window-scroll-functions #'appkit-media--inline-start-visible nil t)
-          (add-hook 'window-configuration-change-hook
-                    #'appkit-media--inline-start-visible nil t)
-          (add-hook 'kill-buffer-hook #'appkit-media--inline-release-all nil t)
-          (add-hook 'change-major-mode-hook #'appkit-media--inline-release-all nil t)
           (when (and owner (not (appkit-media-inline-host-owner-handle host)))
             (setf (appkit-media-inline-host-owner-handle host)
                   (appkit-register-handle
@@ -862,7 +860,7 @@ A parked host is still inside a render transaction and keeps its lease."
           (appkit-media--inline-placed host)
           (when (or (appkit-media--inline-thumbnail host)
                     (appkit-media--playback-inline-autoplay-p plan))
-            (appkit-media--inline-schedule-start))
+            (video-inline-request-visibility-update))
           (setq completed t)
           host)
       (unless completed (appkit-media--inline-close host)))))
@@ -900,7 +898,9 @@ Return newly created hosts in order."
              (poster (and occurrence (appkit-media--occurrence-image occurrence)))
              (plan (and poster (plist-get (cdr poster) :appkit-media-playback)))
              (track (and poster (plist-get (cdr poster) :appkit-media-track))))
-        (when (or track (and poster (plist-get (cdr poster) :appkit-media-thumbnail))
+        (when (or track
+                  (when-let* ((thumbnail (plist-get (cdr poster) :appkit-media-thumbnail)))
+                    (appkit-media--thumbnail-background thumbnail))
                   (and plan
                        (or (appkit-media-playback-interaction plan)
                            (appkit-media--playback-inline-autoplay-p plan))))

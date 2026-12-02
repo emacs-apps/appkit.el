@@ -23,6 +23,7 @@
                (:copier nil))
   "Immutable geometry and application policy for a prepared media track."
   (plan nil :read-only t)
+  (poster nil :read-only t)
   (label nil :read-only t)
   (session-function nil :read-only t)
   (open-function nil :read-only t))
@@ -75,18 +76,13 @@ tracks in the same row, or nil to disable retention."
            (plan (appkit-media-horizontal-strip-plan
                   prepared pixel-height pixel-gap)))
       (when plan
-        ;; Freeze inferred widths so future selection cannot change the layout
-        ;; when preview metadata or the calling buffer's text scale changes.
-        (dolist (cell (plist-get plan :items))
-          (plist-put (plist-get cell :item) :display-width (plist-get cell :width)))
-        (when-let* ((image (appkit-media-horizontal-strip-image
-                            prepared (plist-get plan :height) (plist-get plan :gap))))
+        (when-let* ((image (appkit-media--strip-image-from-plan plan)))
           (cons 'image
                 (plist-put
                  (plist-put (copy-sequence (cdr image)) :appkit-media-slot-key
                             (copy-tree slot-key)) :appkit-media-track
                             (appkit-media--track-descriptor-create
-                             :plan plan
+                             :plan plan :poster image
                              :label label
                              :session-function session-function
                              :open-function open-function))))))))
@@ -121,10 +117,9 @@ tracks in the same row, or nil to disable retention."
   "Build INDEX's translated static poster, preserving TRACK's slice geometry."
   (let* ((plan (appkit-media--track-plan track))
          (cells (plist-get plan :items))
-         (image (appkit-media-horizontal-strip-image
-                 (mapcar (lambda (cell) (plist-get cell :item)) cells)
-                 (plist-get plan :height) (plist-get plan :gap)
-                 (plist-get (nth index cells) :x))))
+         (image (appkit-media--strip-view
+                 (appkit-media--track-descriptor-poster (appkit-media-track-descriptor track))
+                 plan (plist-get (nth index cells) :x))))
     (unless image
       (user-error "Unable to reveal media item %d" (1+ index)))
     (let ((copy (cons 'image (copy-sequence (cdr image))))
@@ -208,7 +203,8 @@ that height keeps Emacs from stretching them.  The result contains `:scale',
     (dolist (cell (plist-get layout :cells))
       (let* ((item (plist-get cell :item))
              (file (plist-get item :file)))
-        (when file
+        (when (and file (< (plist-get cell :x) width)
+                   (> (+ (plist-get cell :x) (plist-get cell :width)) 0))
           (video-canvas-draw-source
            canvas width height file (plist-get cell :x) 0
            (plist-get cell :width) height

@@ -126,7 +126,7 @@
   (with-temp-buffer
     (cl-letf (((symbol-function 'appkit-media-image-object-valid-p)
                (lambda (&rest _) t))
-              ((symbol-function 'appkit-media--char-pixel-height)
+              ((symbol-function 'appkit-geometry-default-line-pixel-height)
                (lambda () 10)))
       (let* ((rows (appkit-media-image-slice-rows
                     (appkit-media-inline-test--image)))
@@ -208,7 +208,7 @@
                   (dolist (scale '(0 3 -2 0))
                     (text-scale-set scale)
                     (erase-buffer)
-                    (let* ((height (* rows (appkit-media--char-pixel-height)))
+                    (let* ((height (* rows (appkit-geometry-default-line-pixel-height)))
                            (host (appkit-media-inline-test--insert image t))
                            (lease (appkit-media--inline-ensure host))
                            (inline (appkit-media-video-inline-inline lease)))
@@ -661,7 +661,7 @@
       (with-temp-buffer
         (switch-to-buffer (current-buffer))
         (let ((appkit-media-inline-animation-enabled nil))
-          (cl-letf (((symbol-function 'appkit-media--inline-schedule-start) #'ignore)
+          (cl-letf (((symbol-function 'video-inline-request-visibility-update) #'ignore)
                     ((symbol-function 'display-graphic-p) (lambda (&rest _) t))
                     ((symbol-function 'image-type-available-p) (lambda (_) t))
                     ((symbol-function 'appkit-media--inline-visible-p) (lambda (_) t))
@@ -687,7 +687,7 @@
 
 (ert-deftest appkit-media-inline-thumbnail-background-refresh-does-not-mutate-plan ()
   (with-temp-buffer
-    (cl-letf (((symbol-function 'appkit-media--inline-schedule-start) #'ignore))
+    (cl-letf (((symbol-function 'video-inline-request-visibility-update) #'ignore))
       (let* ((image (appkit-media-inline-test--thumbnail))
              (thumbnail (plist-get (cdr image) :appkit-media-thumbnail))
              (host (appkit-media-inline-test--insert image))
@@ -717,14 +717,14 @@
 
 (ert-deftest appkit-media-inline-thumbnail-activation-uses-known-scaled-geometry ()
   (with-temp-buffer
-    (cl-letf (((symbol-function 'appkit-media--inline-schedule-start) #'ignore))
+    (cl-letf (((symbol-function 'video-inline-request-visibility-update) #'ignore))
       (let* ((image (appkit-media-inline-test--thumbnail t))
              (host (appkit-media-inline-test--insert image))
              (lease (appkit-media--video-inline-create :inline (video--make-inline)))
              dimensions arguments closed)
         (cl-letf (((symbol-function 'image-size)
                    (lambda (&rest _) (ert-fail "Decoded known thumbnail geometry")))
-                  ((symbol-function 'appkit-media--char-pixel-height) (lambda () 30))
+                  ((symbol-function 'appkit-geometry-default-line-pixel-height) (lambda () 30))
                   ((symbol-function 'appkit-media-video-session-create)
                    (lambda (resource &rest _)
                      (should (equal resource '((file . "/poster.png"))))
@@ -759,7 +759,7 @@
         (let* ((appkit-media-inline-animation-enabled t)
                (played 0)
                (lease (appkit-media--video-inline-create :inline (video--make-inline))))
-          (cl-letf (((symbol-function 'appkit-media--inline-schedule-start) #'ignore)
+          (cl-letf (((symbol-function 'video-inline-request-visibility-update) #'ignore)
                     ((symbol-function 'display-graphic-p) (lambda (&rest _) t))
                     ((symbol-function 'image-type-available-p) (lambda (_) t))
                     ((symbol-function 'appkit-media--inline-visible-p) (lambda (_) t))
@@ -790,7 +790,7 @@
         (visible t)
         players)
     (with-temp-buffer
-      (cl-letf (((symbol-function 'appkit-media--inline-schedule-start) #'ignore)
+      (cl-letf (((symbol-function 'video-inline-request-visibility-update) #'ignore)
                 ((symbol-function 'appkit-media--inline-visible-p)
                  (lambda (_) visible))
                 ((symbol-function 'video-native-close) #'ignore)
@@ -857,7 +857,7 @@
         (first-buffer (generate-new-buffer " *inline shared first*"))
         (second-buffer (generate-new-buffer " *inline shared second*"))
         players)
-    (cl-letf (((symbol-function 'appkit-media--inline-schedule-start) #'ignore)
+    (cl-letf (((symbol-function 'video-inline-request-visibility-update) #'ignore)
               ((symbol-function 'video-native-close) #'ignore)
               ((symbol-function 'appkit-media-video-session-create)
                (lambda (resource _label &rest options)

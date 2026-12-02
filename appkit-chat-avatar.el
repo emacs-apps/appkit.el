@@ -27,7 +27,6 @@
   "Return current line height including buffer or frame line spacing."
   (appkit-geometry-default-line-pixel-height t))
 
-(defalias 'appkit-chat-avatar-column-pixel-width #'appkit-geometry-column-pixel-width)
 
 (defun appkit-chat-avatar--render-frame ()
   "Return an image-capable frame used to render avatars."
@@ -85,7 +84,7 @@ malformed non-square sources cannot destabilize two-line layout geometry."
                           (image-size image t
                                       (appkit-chat-avatar--render-frame)))))
              (width-pixels (and (consp size) (car size)))
-             (char-width (appkit-chat-avatar-column-pixel-width)))
+             (char-width (appkit-geometry-column-pixel-width)))
         (max 1
              (if (numberp width-pixels)
                  (ceiling (/ (float width-pixels) (float char-width)))
@@ -100,7 +99,7 @@ to the rendered width; add no visible padding or separator."
   (if (not (appkit-media-image-object-valid-p image))
       fallback
     (let* ((render-image
-            (appkit-media--image-with-height
+            (appkit-media-image-with-height
              image (appkit-media-ch-height-spec 1)))
            (properties (cdr render-image)))
       (dolist (property '(:width :max-width :max-height
@@ -114,9 +113,9 @@ to the rendered width; add no visible padding or separator."
              (columns
               (max 1 (ceiling
                       (/ (* (car size)
-                            (float (appkit-media--char-pixel-height)))
+                            (float (appkit-geometry-default-line-pixel-height)))
                          (* (cdr size)
-                            (appkit-chat-avatar-column-pixel-width)))))))
+                            (appkit-geometry-column-pixel-width)))))))
         (appkit-media-image-display-string
          render-image (appkit-chat-avatar--fit-text fallback columns))))))
 
@@ -256,7 +255,7 @@ When RESIZE is non-nil, resize IMAGE to square PIXEL-SIZE before slicing."
               (and (numberp pixel-size)
                    (> pixel-size 0)
                    (ceiling (/ (float pixel-size)
-                               (float (appkit-chat-avatar-column-pixel-width))))))
+                               (float (appkit-geometry-column-pixel-width))))))
              (image-width (max 1
                                (string-width fallback-text)
                                (or expected-image-width 0)))

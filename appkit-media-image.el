@@ -24,6 +24,7 @@
 (require 'pcase)
 (require 'seq)
 (require 'svg nil t)
+(require 'url-util)
 (require 'appkit-core)
 (require 'appkit-geometry)
 (require 'appkit-media-card)
@@ -131,27 +132,142 @@ image-capable frame.  Return nil when no such frame exists."
              t)
          (error nil))))
 
+(defconst appkit-media-image-formats
+  '((webp "image/webp" "webp")
+    (png "image/png" "png" "apng")
+    (jpeg "image/jpeg" "jpg" "jpeg")
+    (gif "image/gif" "gif")
+    (bmp "image/bmp" "bmp")
+    (heic "image/heic" "heic" "heif")
+    (avif "image/avif" "avif")
+    (tiff "image/tiff" "tif" "tiff")
+    (svg "image/svg+xml" "svg" "svgz")
+    (lottie "application/lottie+json" "lottie"))
+  "Image types, MIME types, and ordered filename extensions.")
+
+(defun appkit-media-image-type-mime (type)
+  "Return the MIME type for image TYPE, or nil."
+  (cadr (assq type appkit-media-image-formats)))
+
+(defvar appkit-media--file-presentations (make-hash-table :test #'equal :weakness 'value)
+  "Reclaimable file metadata and prepared displays keyed by content version.")
+
+(defun appkit-media-file-version (file)
+  "Identify the current contents of local regular FILE, following symlinks.
+Return (ABSOLUTE-FILE MTIME CTIME SIZE INODE DEVICE), or nil."
+  (when (and (stringp file) (not (file-remote-p file)))
+    (let* ((local (expand-file-name file))
+           (attrs (file-attributes local)))
+      (when (stringp (file-attribute-type attrs))
+        (setq attrs (file-attributes (file-truename local))))
+      (when (and attrs (eq (aref (file-attribute-modes attrs) 0) ?-))
+        (list local (file-attribute-modification-time attrs)
+              (file-attribute-status-change-time attrs) (file-attribute-size attrs)
+              (file-attribute-inode-number attrs) (file-attribute-device-number attrs))))))
+
+(defun appkit-media-cached-file-presentation (file geometry prepare &optional cache)
+  "Return the immutable result of PREPARE for local FILE at GEOMETRY.
+FILE can also be a version already obtained with `appkit-media-file-version'.
+GEOMETRY identifies the operation and all its display inputs.  PREPARE takes
+no arguments.  A replaced or modified file starts a new cache entry.  Values
+are weakly held by default.  Pass an owner-scoped hash table in CACHE to
+release entries at teardown.  Nil results and missing files are never cached."
+  (let ((version (if (consp file) file (appkit-media-file-version file)))
+        (cache (or cache appkit-media--file-presentations)))
+    (if (not version)
+        (funcall prepare)
+      (let ((key (cons geometry version)))
+        (or (gethash key cache)
+            (when-let* ((value (funcall prepare)))
+              ;; Symbols and literal descriptors can survive every weak-table GC.
+              (when (and (eq cache appkit-media--file-presentations)
+                         (>= (hash-table-count cache) 1024))
+                (clrhash cache))
+              (puthash key value cache)))))))
+
+(defun appkit-media--image-header (file version)
+  "Read FILE's type, container and intrinsic raster geometry."
+  (when version
+    (with-temp-buffer
+      (set-buffer-multibyte nil)
+      (insert-file-contents-literally file nil 0 4096)
+      (let* ((bytes (buffer-string))
+             (raster (video-source-raster-type bytes))
+             (type (or raster (image-type-from-buffer)
+                       (cond ((and (string-prefix-p "BM" bytes) (>= (length bytes) 26)) 'bmp)
+                             ((and (>= (length bytes) 12)
+                                   (member (substring bytes 4 12) '("ftypavif" "ftypavis")))
+                              'avif)
+                             ((and (string-prefix-p "\037\213" bytes)
+                                   (equal "svgz" (downcase (or (file-name-extension file) ""))))
+                              'svg))))
+             (size (video-source-raster-size file bytes raster))
+             (apng (and (eq raster 'png) (video-source-apng-metadata file bytes)))
+             (native (cond (apng 'apng)
+                           ((or (null raster) (eq raster 'webp))
+                            (video-source-format file nil bytes))))
+             (format (or native type))
+             (mime (if (eq format 'lottie)
+                       (if (or (string-prefix-p "PK\003\004" bytes)
+                               (equal (downcase (or (file-name-extension file) "")) "lottie"))
+                           "application/zip+dotlottie" "application/lottie+json")
+                     (appkit-media-image-type-mime type))))
+        (list :version version :format format :type type :mime mime
+              :width (car size) :height (cdr size)
+              :animation-format (cond ((eq raster 'gif) 'gif)
+                                      ((memq native '(webp lottie)) native))
+              :animated-p (> (or (plist-get apng :frames) 0) 1))))))
+
+(defun appkit-media-image-probe (file &optional header-only)
+  "Return cached local FILE metadata without decoding raster pixels.
+The plist has :format, :type (Emacs decoder), :mime, :width, :height and
+:animated-p.  With HEADER-ONLY, skip GIF/WebP frame counts and the native
+Lottie metadata query.  Unknown dimensions and unavailable files return nil
+for the corresponding fields."
+  (let* ((version (appkit-media-file-version file))
+         (header (and version
+                      (appkit-media-cached-file-presentation
+                       version 'header
+                       (lambda () (condition-case nil (appkit-media--image-header file version)
+                                    (file-error nil)))))))
+    (if (or header-only (not (plist-get header :animation-format)))
+        header
+      (appkit-media-cached-file-presentation
+       version 'frames
+       (lambda ()
+         (let ((metadata (pcase (plist-get header :animation-format)
+                           ('gif (video-source-gif-metadata file))
+                           ('webp (video-source-webp-metadata file))
+                           ('lottie (video-source-lottie-metadata file)))))
+           (let ((result (copy-sequence header)))
+             (setf (plist-get result :animated-p) (> (or (plist-get metadata :frames) 0) 1))
+             (dolist (dimension '(:width :height))
+               (when (plist-get metadata dimension)
+                 (setf (plist-get result dimension) (plist-get metadata dimension))))
+             result)))))))
+
+(defun appkit-media-image-file-size (file)
+  "Return intrinsic (WIDTH . HEIGHT) for FILE without decoding raster pixels."
+  (let* ((header (appkit-media-image-probe file t))
+         (probe (if (eq (plist-get header :format) 'lottie)
+                    (appkit-media-image-probe file) header)))
+    (when-let* ((width (plist-get probe :width)) (height (plist-get probe :height)))
+      (cons width height))))
+
 (defun appkit-media-image-mime-type (file)
-  "Return the SVG-embeddable image MIME type of FILE, or nil.
+  "Return the SVG-embeddable MIME type signed by FILE's contents."
+  (let ((header (appkit-media-image-probe file t)))
+    (and (memq (plist-get header :type) '(png jpeg webp gif svg))
+         (plist-get header :mime))))
 
-Prefer the file header over its name so extensionless cache files and stale
-filename hints cannot select the wrong decoder."
-  (when (and (stringp file) (file-readable-p file))
-    (pcase (ignore-errors (image-type-from-file-header file))
-      ('png "image/png")
-      ((or 'jpeg 'jpg) "image/jpeg")
-      ('gif "image/gif")
-      ('webp "image/webp")
-      ('svg "image/svg+xml")
-      (_ nil))))
-
-(defun appkit-media-circular-image-from-file (file pixel-size)
+(defun appkit-media-circular-image-from-file (file pixel-size &optional cache)
   "Return FILE center-cropped to a circular PIXEL-SIZE image, or nil.
 
 The source is embedded in an SVG and clipped geometrically; `:mask
 heuristic' is intentionally insufficient because it follows source colors
 instead of the avatar outline.  Unsupported image formats or displays fall
-back to nil so applications can retain their ordinary square image path."
+back to nil so applications can retain their ordinary square image path.
+CACHE can be an owner-scoped presentation table."
   (when (and (stringp file)
              (file-readable-p file)
              (numberp pixel-size)
@@ -162,23 +278,23 @@ back to nil so applications can retain their ordinary square image path."
              (fboundp 'svg-circle)
              (fboundp 'svg-embed)
              (fboundp 'svg-image))
-    (condition-case nil
-        (when-let* ((mime-type (appkit-media-image-mime-type file)))
-          (let* ((size (max 1 (round pixel-size)))
-                 (radius (/ size 2.0))
-                 (svg (svg-create size size))
-                 (clip (svg-clip-path svg :id "appkit-avatar-clip")))
-            (svg-circle clip radius radius radius)
-            (svg-embed
-             svg file mime-type nil
-             :x 0 :y 0 :width size :height size
-             :preserveAspectRatio "xMidYMid slice"
-             :clip-path "url(#appkit-avatar-clip)")
-            (let ((image
-                   (svg-image
-                    svg :ascent 'center :width size :height size)))
-              (and (appkit-media-image-object-valid-p image) image))))
-      (error nil))))
+    (appkit-media-cached-file-presentation
+     file (list 'circle pixel-size)
+     (lambda ()
+       (condition-case nil
+           (when-let* ((mime-type (appkit-media-image-mime-type file)))
+             (let* ((size (max 1 (round pixel-size)))
+                    (radius (/ size 2.0))
+                    (svg (svg-create size size))
+                    (clip (svg-clip-path svg :id "appkit-avatar-clip")))
+               (svg-circle clip radius radius radius)
+               (svg-embed svg file mime-type nil
+                          :x 0 :y 0 :width size :height size
+                          :preserveAspectRatio "xMidYMid slice"
+                          :clip-path "url(#appkit-avatar-clip)")
+               (svg-image svg :ascent 'center :width size :height size)))
+         (error nil)))
+     cache)))
 
 (defun appkit-media--cropped-image-from-file
     (file pixel-width pixel-height clip-id &optional radius scalablep insets)
@@ -246,17 +362,14 @@ INSETS is a (TOP RIGHT BOTTOM LEFT) list of transparent edge pixels.  The
 returned descriptor records enough line slices to cover the complete box
 height without distorting the source aspect ratio.  Return nil when SVG
 cropping is unavailable."
-  (when-let* ((image
-               (appkit-media--cropped-image-from-file
-                file pixel-width pixel-height
-                "appkit-cropped-preview-clip" nil t insets)))
-    (plist-put
-     (cdr image) :appkit-media-nslices
-     (max 1
-          (ceiling
-           (/ (float (max 1 pixel-height))
-              (float (appkit-media--base-char-pixel-height))))))
-    image))
+  (when-let* ((poster
+               (appkit-media-cached-file-presentation
+                file (list 'crop pixel-width pixel-height (copy-sequence insets))
+                (lambda ()
+                  (appkit-media--cropped-image-from-file
+                   file pixel-width pixel-height "appkit-cropped-preview-clip" nil t insets)))))
+    (cons 'image (plist-put (copy-sequence (cdr poster)) :appkit-media-nslices
+                            (max 1 (ceiling pixel-height (appkit-geometry-base-line-pixel-height)))))))
 
 (defun appkit-media-append-video-play-icon
     (svg width height &optional origin-x origin-y)
@@ -296,7 +409,7 @@ ORIGIN-X and ORIGIN-Y position the box within a larger SVG."
           (and (not (and (numberp declared-width)
                          (numberp declared-height)))
                file
-               (appkit-media--image-file-size-pixels file)))
+               (appkit-media-image-file-size file)))
          (width (or declared-width (car-safe file-size)))
          (height (or declared-height (cdr-safe file-size))))
     (if (and (numberp width) (> width 0)
@@ -372,95 +485,83 @@ map hot spots in visible coordinates.  Return nil when SVG is unavailable.
 Reuse live descriptors for unchanged scenes in the current buffer.  File
 replacement, geometry and presentation settings participate in cache identity.
 Do not mutate the returned descriptor.  Rasterization is deferred to display."
-  (when (and (image-type-available-p 'svg)
-             (fboundp 'svg-create)
-             (fboundp 'svg-embed)
-             (fboundp 'svg-image))
+  (when-let* ((plan (appkit-media-horizontal-strip-plan items pixel-height pixel-gap))
+              (image (appkit-media--strip-image-from-plan plan)))
+    (appkit-media--strip-view image plan (or pixel-offset 0))))
+
+(defun appkit-media--strip-view (image plan offset)
+  "Move the viewport of the immutable zero-offset IMAGE for PLAN to OFFSET."
+  (when (numberp offset)
+    (let* ((width (plist-get plan :width))
+           (height (plist-get plan :height))
+           (offset (min (max 0 (round offset)) (1- width))))
+      (if (zerop offset) image
+        (let* ((props (copy-sequence (cdr image)))
+               (data (plist-get props :data))
+               (image-map
+                (cl-loop for cell in (plist-get plan :items)
+                         for x = (- (plist-get cell :x) offset)
+                         for left = (max 0 x)
+                         for right = (min width (+ x (plist-get cell :width)))
+                         when (< left right)
+                         collect (list `(rect . ((,left . 0) . (,right . ,height)))
+                                       (plist-get cell :id)
+                                       '(:pointer hand :help-echo "Open media")))))
+          (save-match-data
+            (when (string-match "viewBox=\"0 0 " data)
+              (setf (plist-get props :data)
+                    (replace-match (format "viewBox=\"%d 0 " offset) t t data)
+                    (plist-get props :map) image-map
+                    (plist-get props :original-map) (copy-tree image-map t)
+                    (plist-get props :appkit-media-strip-offset) offset)
+              (cons 'image props))))))))
+
+(defun appkit-media--strip-image-from-plan (plan)
+  "Prepare the zero-offset SVG and complete hotspot map for PLAN."
+  (when (and (image-type-available-p 'svg) (fboundp 'svg-image))
     (condition-case nil
-        (when-let* ((plan
-                     (appkit-media-horizontal-strip-plan
-                      items pixel-height pixel-gap pixel-offset)))
-          (let* ((height (plist-get plan :height))
-                 (strip-width (plist-get plan :width))
-                 (offset (plist-get plan :offset))
-                 (geometry (plist-get plan :items))
-                 (nslices
-                  (max 1
-                       (ceiling
-                        (/ (float height)
-                           (float (appkit-media--base-char-pixel-height))))))
-                 (key
-                  (list
-                   plan nslices image-transform-smoothing
-                   (and (cl-some (lambda (item) (plist-get item :play-icon)) items)
-                        (list appkit-media-video-play-icon-radius-divisor
-                              appkit-media-video-play-icon-circle-opacity
-                              appkit-media-video-play-icon-triangle-opacity))
-                   (mapcar
-                    (lambda (item)
-                      (when-let* ((file (plist-get item :file))
-                                  ((stringp file))
-                                  (attributes (file-attributes file)))
-                        (list (file-attribute-modification-time attributes)
-                              (file-attribute-status-change-time attributes)
-                              (file-attribute-size attributes)
-                              (file-attribute-inode-number attributes)
-                              (file-attribute-device-number attributes))))
-                    items)))
-                 (cache
-                  (or appkit-media--horizontal-strip-images
-                      (setq appkit-media--horizontal-strip-images
-                            (make-hash-table :test #'equal :weakness 'value)))))
-            (or (gethash key cache)
-                (let ((svg
-                       (svg-create
-                        strip-width height
-                        :viewBox
-                        (format "%d 0 %d %d" offset strip-width height)))
-                      image-map)
-                  (dolist (cell geometry)
-                    (let* ((item (plist-get cell :item))
-                           (file (plist-get item :file))
-                           (x (plist-get cell :x))
-                           (width (plist-get cell :width))
-                           (id (plist-get cell :id))
-                           (map-left (max 0 (- x offset)))
-                           (map-right (min strip-width (- (+ x width) offset)))
-                           (mime-type
-                            (and (stringp file)
-                                 (file-readable-p file)
-                                 (appkit-media-image-mime-type file))))
-                      (when mime-type
-                        (svg-embed
-                         svg file mime-type nil
-                         :x x :y 0 :width width :height height
-                         :preserveAspectRatio
-                         (if (eq (plist-get item :fit) 'cover)
-                             "xMidYMid slice"
-                           "xMidYMid meet"))
-                        (when (plist-get item :play-icon)
-                          (appkit-media-append-video-play-icon
-                           svg width height x 0)))
-                      (when (< map-left map-right)
-                        (push
-                         (list
-                          `(rect . ((,map-left . 0) . (,map-right . ,height)))
-                          id
-                          '(:pointer hand :help-echo "Open media"))
-                         image-map))))
-                  ;; Both maps use intrinsic pixels.  Supplying both avoids
-                  ;; decoding just to rediscover the known, unscaled geometry.
-                  (setq image-map (nreverse image-map))
-                  (when-let* ((image
-                               (svg-image
-                                svg :ascent 'center :height height :scale 1.0
-                                :map image-map :original-map (copy-tree image-map t)
-                                :appkit-media-nslices nslices
-                                :appkit-media-strip-widths
-                                (mapcar (lambda (cell) (plist-get cell :width)) geometry)
-                                :appkit-media-strip-offset offset)))
-                    ;; Snapshot caller-owned plists only on a cache miss.
-                    (puthash (copy-tree key) image cache))))))
+        (let* ((height (plist-get plan :height))
+               (width (plist-get plan :width))
+               (geometry (plist-get plan :items))
+               (items (mapcar (lambda (cell) (plist-get cell :item)) geometry))
+               (nslices (max 1 (ceiling height (appkit-geometry-base-line-pixel-height))))
+               (key (list plan nslices image-transform-smoothing
+                          (and (cl-some (lambda (item) (plist-get item :play-icon)) items)
+                               (list appkit-media-video-play-icon-radius-divisor
+                                     appkit-media-video-play-icon-circle-opacity
+                                     appkit-media-video-play-icon-triangle-opacity))
+                          (mapcar (lambda (item) (appkit-media-file-version (plist-get item :file)))
+                                  items)))
+               (cache (or appkit-media--horizontal-strip-images
+                          (setq appkit-media--horizontal-strip-images
+                                (make-hash-table :test #'equal :weakness 'value)))))
+          (or (gethash key cache)
+              (let ((svg (svg-create width height :viewBox (format "0 0 %d %d" width height)))
+                    image-map)
+                (dolist (cell geometry)
+                  (let* ((item (plist-get cell :item))
+                         (file (plist-get item :file))
+                         (x (plist-get cell :x))
+                         (w (plist-get cell :width)))
+                    (when-let* (((stringp file)) ((file-readable-p file))
+                                (mime (appkit-media-image-mime-type file)))
+                      (svg-embed svg file mime nil :x x :y 0 :width w :height height
+                                 :preserveAspectRatio (if (eq (plist-get item :fit) 'cover)
+                                                          "xMidYMid slice" "xMidYMid meet"))
+                      (when (plist-get item :play-icon)
+                        (appkit-media-append-video-play-icon svg w height x 0)))
+                    (push (list `(rect . ((,x . 0) . (,(+ x w) . ,height)))
+                                (plist-get cell :id) '(:pointer hand :help-echo "Open media"))
+                          image-map)))
+                (setq image-map (nreverse image-map))
+                (when-let* ((image (svg-image
+                                    svg :ascent 'center :height height :scale 1.0
+                                    :map image-map :original-map (copy-tree image-map t)
+                                    :appkit-media-nslices nslices
+                                    :appkit-media-strip-widths
+                                    (mapcar (lambda (cell) (plist-get cell :width)) geometry)
+                                    :appkit-media-strip-offset 0)))
+                  (puthash (copy-tree key) image cache)))))
       (error nil))))
 
 (cl-defstruct (appkit-media--thumbnail
@@ -486,10 +587,11 @@ Do not mutate the returned descriptor.  Rasterization is deferred to display."
   finished)
 
 (defvar appkit-media--thumbnail-cache
-  (make-hash-table :test #'equal :weakness 'value)
-  "Weak cache of bounded posters keyed by source identity and authored geometry.")
+  (make-hash-table :test #'equal :weakness 'key-or-value)
+  "Posters retained by their plans or by visible image specs holding the key.")
 
 (defvar appkit-media--thumbnail-waiting nil)
+(defvar appkit-media--thumbnail-tail nil)
 (defvar appkit-media--thumbnail-active nil)
 (defvar appkit-media--thumbnail-timer nil)
 
@@ -539,6 +641,7 @@ Do not mutate the returned descriptor.  Rasterization is deferred to display."
     (let* ((job (pop appkit-media--thumbnail-waiting))
            (thumbnail (appkit-media--thumbnail-job-thumbnail job))
            (buffer (generate-new-buffer " *appkit-thumbnail*")))
+      (unless appkit-media--thumbnail-waiting (setq appkit-media--thumbnail-tail nil))
       (push job appkit-media--thumbnail-active)
       (setf (appkit-media--thumbnail-job-buffer job) buffer)
       (condition-case err
@@ -577,37 +680,52 @@ Do not mutate the returned descriptor.  Rasterization is deferred to display."
                 (video-inline-prepare inline))))
         (error (appkit-media--thumbnail-finish job (error-message-string err)))))))
 
-(defun appkit-media--thumbnail-get (file width height fit &optional background)
-  "Return FILE's shared poster plan for WIDTH, HEIGHT, FIT and BACKGROUND."
-  (require 'video-inline)
-  (setq background (or background (video-background-color)))
-  (let* ((attributes (file-attributes file))
-         (key (list (expand-file-name file)
-                    (file-attribute-size attributes)
-                    (file-attribute-modification-time attributes)
-                    (file-attribute-status-change-time attributes)
-                    width height fit background)))
+(defun appkit-media--static-thumbnail (file width height fit)
+  "Prepare a transparent rounded thumbnail of FILE at WIDTH by HEIGHT using FIT."
+  (let* ((path (file-truename file))
+         (svg (svg-create width height))
+         (clip (svg-clip-path svg :id "thumb"))
+         (radius (/ (min width height) 5.0)))
+    (svg-rectangle clip 0 0 width height :rx radius :ry radius)
+    ;; The file stays on disk until redisplay requests pixels.  Percent
+    ;; encoding protects both the URI and its XML attribute.
+    (svg-embed-base-uri-image svg (url-hexify-string (file-name-nondirectory path))
+                              :width width :height height :clip-path "url(#thumb)"
+                              :preserveAspectRatio (if (eq fit 'cover)
+                                                       "xMidYMid slice" "xMidYMid meet"))
+    (svg-image svg :base-uri (expand-file-name ".appkit-thumbnail.svg" (file-name-directory path))
+               :ascent 'center :scale 1.0)))
+
+(defun appkit-media--thumbnail-get (file width height fit &optional background probe)
+  "Return FILE's shared poster plan for WIDTH, HEIGHT and FIT.
+BACKGROUND applies to opaque Canvas posters.  PROBE is FILE's image metadata."
+  (let* ((probe (or probe (appkit-media-image-probe file)))
+         (animated (plist-get probe :animated-p))
+         (static (and (not animated) (memq (plist-get probe :type) '(png jpeg gif webp))
+                      (image-type-available-p 'svg) (fboundp 'svg-embed-base-uri-image)))
+         (background (unless static
+                       (require 'video-inline)
+                       (or background (video-background-color))))
+         (key (list (or (plist-get probe :version) file) width height fit background)))
     (or (gethash key appkit-media--thumbnail-cache)
-        (let* ((poster (video-canvas-create width height "#999999"))
-               (thumbnail (appkit-media--thumbnail-create
-                           :source file
-                           :width width
-                           :height height
-                           :animated-p (appkit-media--file-animated-p file)
-                           :fit fit
-                           :poster poster
-                           :background background)))
-          ;; All strings share this one first-frame pixel store, including
-          ;; copies whose playback plan is later replaced with a video source.
-          (plist-put (cdr poster) :width (cons (/ (float width) height) 'ch))
-          (plist-put (cdr poster) :height '(1 . ch))
-          (puthash key thumbnail appkit-media--thumbnail-cache)
-          (setq appkit-media--thumbnail-waiting
-                (nconc appkit-media--thumbnail-waiting
-                       (list (appkit-media--thumbnail-job-create :thumbnail thumbnail))))
-          (add-hook 'video-player-error-hook #'appkit-media--thumbnail-error)
-          (appkit-media--thumbnail-schedule)
-          thumbnail))))
+        (when-let* ((poster (if static
+                                (appkit-media--static-thumbnail file width height fit)
+                              (video-canvas-create width height "#999999"))))
+          (let ((thumbnail (appkit-media--thumbnail-create
+                            :source file :width width :height height :animated-p animated
+                            :fit fit :poster poster :background background)))
+            (setf (plist-get (cdr poster) :appkit-media-thumbnail-key) key
+                  (plist-get (cdr poster) :width) (cons (/ (float width) height) 'ch)
+                  (plist-get (cdr poster) :height) '(1 . ch))
+            (unless static
+              (let ((cell (list (appkit-media--thumbnail-job-create :thumbnail thumbnail))))
+                (if appkit-media--thumbnail-waiting
+                    (setcdr appkit-media--thumbnail-tail cell)
+                  (setq appkit-media--thumbnail-waiting cell))
+                (setq appkit-media--thumbnail-tail cell))
+              (add-hook 'video-player-error-hook #'appkit-media--thumbnail-error)
+              (appkit-media--thumbnail-schedule))
+            (puthash key thumbnail appkit-media--thumbnail-cache))))))
 
 (defun appkit-media--image-poster (image)
   "Return IMAGE's shared first-frame pixel store, or IMAGE itself."
@@ -625,21 +743,21 @@ Do not mutate the returned descriptor.  Rasterization is deferred to display."
 
 (defun appkit-media--prepared-image-p (image)
   "Return non-nil when IMAGE needs an independently mounted occurrence."
-  (or (plist-get (cdr image) :appkit-media-thumbnail)
-      (plist-get (cdr image) :appkit-media-playback)
-      (plist-get (cdr image) :appkit-media-track)))
+  (let ((thumbnail (plist-get (cdr image) :appkit-media-thumbnail))
+        (plan (plist-get (cdr image) :appkit-media-playback)))
+    (or (plist-get (cdr image) :appkit-media-track)
+        (if thumbnail
+            (or (appkit-media--thumbnail-background thumbnail)
+                (and plan
+                     (or (appkit-media-playback-interaction plan)
+                         (and (appkit-media-playback-autoplay plan)
+                              (appkit-media-playback-animated-p plan))
+                         (appkit-media-playback-inline-autoplay plan))))
+          plan))))
 
 (defun appkit-media--file-animated-p (file)
   "Return non-nil when local FILE contains multiple native animation frames."
-  (when (and (stringp file) (not (file-remote-p file))
-             (file-readable-p file) (file-regular-p file))
-    (let ((metadata
-           (pcase (video-source-format file)
-             ('apng (video-source-apng-metadata file))
-             ('webp (video-source-webp-metadata file))
-             ('lottie (video-source-lottie-metadata file))
-             (_ (video-source-gif-metadata file)))))
-      (> (or (plist-get metadata :frames) 0) 1))))
+  (plist-get (appkit-media-image-probe file) :animated-p))
 
 (defun appkit-media-animated-image-p (image)
   "Return non-nil when IMAGE has known animation capability."
@@ -650,7 +768,7 @@ Do not mutate the returned descriptor.  Rasterization is deferred to display."
 (cl-defun appkit-media-image-with-resource
     (image resource &key (kind 'image) label (interaction 'media)
      (autoplay t) muted inline-autoplay loop (animated 'auto)
-     resolve-function cache-key cache-directory cache-policy live
+     source-probe resolve-function cache-key cache-directory cache-policy live
      request-headers animation-loop-policy (fit 'contain)
      (slot-key (bound-and-true-p appkit-projection-printing-key)))
   "Return a poster copy of IMAGE prepared to display RESOURCE.
@@ -662,7 +780,8 @@ reconfigured.
 Playback metadata replaces any previous plan, including a previous resource.
 ANIMATED defaults to local source metadata, or IMAGE's known capability when
 RESOURCE has no local file.  Its `auto', t or nil directive is retained for
-later resource resolution.  No acquisition or playback occurs here.
+later resource resolution.  SOURCE-PROBE can supply the complete result of
+`appkit-media-image-probe' for RESOURCE's file.  No acquisition or playback occurs here.
 INTERACTION nil preserves enclosing actions; `media' supplies normal media
 actions and `open' always opens the viewer.  AUTOPLAY is eligibility for
 image animation, not a request to start playback.  MUTED, INLINE-AUTOPLAY,
@@ -683,6 +802,7 @@ CACHE-KEY identifies content independently of expiring source URLs."
            (animated-p
             (if (eq animated 'auto)
                 (cond
+                 (source-probe (plist-get source-probe :animated-p))
                  ((and thumbnail (equal file (appkit-media--thumbnail-source thumbnail)))
                   (appkit-media--thumbnail-animated-p thumbnail))
                  (file (appkit-media--file-animated-p file))
@@ -748,7 +868,7 @@ nil IMAGE returns it unchanged."
   (if (not image)
       fallback
     (let* ((render-image
-            (appkit-media--image-with-height
+            (appkit-media-image-with-height
              image (appkit-media-ch-height-spec 1)))
            (properties (cdr render-image))
            (max-width (plist-get properties :max-width))
@@ -766,7 +886,7 @@ nil IMAGE returns it unchanged."
               (plist-put
                properties :max-width
                (cons (/ (float max-width)
-                        (appkit-media--base-char-pixel-width))
+                        (appkit-geometry-base-column-pixel-width))
                      'cw))))
       (setq properties (plist-put properties :scale 1.0))
       (setcdr render-image properties)
@@ -801,7 +921,7 @@ nil IMAGE returns it unchanged."
                          '(line-height t
                            rear-nonsticky (line-height)))))
 
-(defun appkit-media--image-with-height (image height)
+(defun appkit-media-image-with-height (image height)
   "Return IMAGE displayed at pixel or character-relative HEIGHT.
 
 Static Canvas posters copy their actual pixels before display sizing.
@@ -823,12 +943,12 @@ pixel buffers.  Other image descriptors are copied as before."
 RENDER-IMAGE is a copy sized to SLICE-COUNT current text lines.
 SLICES, when provided, sets the line count for this occurrence."
   (let* ((slice-count (or slices (appkit-media-image-slice-count image)))
-         (slice-height (appkit-media--char-pixel-height))
+         (slice-height (appkit-geometry-default-line-pixel-height))
          (preview-size (plist-get (cdr image) :appkit-media-preview-size))
          (display-size (and preview-size
                             (appkit-media-preview-display-size
                              preview-size slice-height)))
-         (render-image (appkit-media--image-with-height
+         (render-image (appkit-media-image-with-height
                         image (or (cdr display-size)
                                   (* slice-count slice-height)))))
     (when display-size
@@ -915,75 +1035,16 @@ SLICES overrides the image's line count for this insertion."
       (when occurrence
         (appkit-media-inline-mount start (point))))))
 
-(defalias 'appkit-media--char-pixel-width #'appkit-geometry-column-pixel-width)
-(defalias 'appkit-media--char-pixel-height #'appkit-geometry-default-line-pixel-height)
-(defalias 'appkit-media--base-char-pixel-width #'appkit-geometry-base-column-pixel-width)
-(defalias 'appkit-media--base-char-pixel-height #'appkit-geometry-base-line-pixel-height)
 
 (defun appkit-media--pixels->chars-width (pixels)
   "Convert PIXELS to character columns using current frame metrics."
   (max 1
        (ceiling (/ (float (max 1 pixels))
-                   (float (appkit-media--char-pixel-width))))))
+                   (float (appkit-geometry-column-pixel-width))))))
 
 (defun appkit-media-ch-height-spec (characters)
   "Return the `(HEIGHT . ch)' spec for CHARACTERS text lines."
   (cons (max 1 characters) 'ch))
-
-(defun appkit-media--image-header-size (file)
-  "Read PNG, GIF or WebP FILE dimensions without decoding its pixels.
-Only a fixed-size header is read.  Other formats retain the normal decoder
-fallback, including its orientation and format-specific sizing rules."
-  (ignore-errors
-    (let ((bytes (with-temp-buffer
-                   (set-buffer-multibyte nil)
-                   (insert-file-contents-literally file nil 0 32)
-                   (buffer-string))))
-      (cl-labels ((uint (offset count little-endian)
-                    (let ((value 0))
-                      (dotimes (index count value)
-                        (setq value
-                              (+ (ash value 8)
-                                 (aref bytes
-                                       (+ offset
-                                          (if little-endian
-                                              (- count index 1)
-                                            index)))))))))
-        (let ((size
-               (cond
-                ((appkit-media--bytes-prefix-p
-                  bytes 0 '(137 80 78 71 13 10 26 10))
-                 (cons (uint 16 4 nil) (uint 20 4 nil)))
-                ((or (appkit-media--bytes-prefix-p bytes 0 '(71 73 70 56 55 97))
-                     (appkit-media--bytes-prefix-p bytes 0 '(71 73 70 56 57 97)))
-                 (cons (uint 6 2 t) (uint 8 2 t)))
-                ((appkit-media--webp-bytes-p-at bytes 0)
-                 (cond
-                  ((appkit-media--bytes-prefix-p bytes 12 '(86 80 56 88))
-                   (cons (1+ (uint 24 3 t)) (1+ (uint 27 3 t))))
-                  ((appkit-media--bytes-prefix-p bytes 12 '(86 80 56 76))
-                   (let ((bits (uint 21 4 t)))
-                     (cons (1+ (logand bits #x3fff))
-                           (1+ (logand (ash bits -14) #x3fff)))))
-                  ((and (appkit-media--bytes-prefix-p bytes 12 '(86 80 56 32))
-                        (appkit-media--bytes-prefix-p bytes 23 '(157 1 42)))
-                   (cons (logand (uint 26 2 t) #x3fff)
-                         (logand (uint 28 2 t) #x3fff))))))))
-          (when (and size (> (car size) 0) (> (cdr size) 0))
-            size))))))
-
-(defun appkit-media--image-file-size-pixels (file)
-  "Return FILE image size in pixels as (WIDTH . HEIGHT), or nil."
-  (if (eq (video-source-format file) 'lottie)
-      (let* ((metadata (video-source-lottie-metadata file))
-             (width (plist-get metadata :width))
-             (height (plist-get metadata :height)))
-        (when (and (numberp width) (> width 0)
-                   (numberp height) (> height 0))
-          (cons width height)))
-    (or (appkit-media--image-header-size file)
-        (ignore-errors
-          (image-size (create-image file nil nil :ascent 'center) t)))))
 
 (defun appkit-media-preview-fit-size (image-size max-width max-height)
   "Fit intrinsic IMAGE-SIZE within MAX-WIDTH and MAX-HEIGHT pixels.
@@ -992,7 +1053,7 @@ rows while the aspect ratio fits.  A single row can hold a width-limited
 panorama or a preview whose height budget is shorter than the line."
   (let* ((max-width (max 1 (floor max-width)))
          (max-height (max 1 (floor max-height)))
-         (line-height (appkit-media--base-char-pixel-height))
+         (line-height (appkit-geometry-base-line-pixel-height))
          (width (max 1 (car image-size)))
          (height (max 1 (cdr image-size)))
          (rows (max 1 (min (round height line-height)
@@ -1004,7 +1065,7 @@ panorama or a preview whose height budget is shorter than the line."
 
 (defun appkit-media--preview-size-rows (size)
   "Return the number of default-scale rows occupied by fitted SIZE."
-  (max 1 (floor (cdr size) (appkit-media--base-char-pixel-height))))
+  (max 1 (floor (cdr size) (appkit-geometry-base-line-pixel-height))))
 
 (defun appkit-media-preview-height-chars (image-size max-width max-height)
   "Return preview row count for IMAGE-SIZE within the default pixel budget."
@@ -1014,8 +1075,8 @@ panorama or a preview whose height budget is shorter than the line."
 (defun appkit-media-preview-display-size (size &optional line-height)
   "Scale fitted default-scale preview SIZE to LINE-HEIGHT.
 Use the current line height when LINE-HEIGHT is nil."
-  (let ((base-height (appkit-media--base-char-pixel-height))
-        (line-height (or line-height (appkit-media--char-pixel-height))))
+  (let ((base-height (appkit-geometry-base-line-pixel-height))
+        (line-height (or line-height (appkit-geometry-default-line-pixel-height))))
     (cons (max 1 (round (* (car size) line-height) base-height))
           (max 1 (round (* (cdr size) line-height) base-height)))))
 
@@ -1026,15 +1087,20 @@ Use the current line height when LINE-HEIGHT is nil."
         (appkit-media--preview-size-rows size))
   image)
 
-(defun appkit-media--preview-placeholder-image (size)
-  "Return a neutral loading image for the fitted preview SIZE."
+(cl-defun appkit-media-preview-placeholder-image (size &key label (bottom-gap 0))
+  "Reserve fitted SIZE with an optional centered LABEL above BOTTOM-GAP pixels."
   (when (and (fboundp 'svg-create) (image-type-available-p 'svg)
              (appkit-media-image-capable-frame))
     (let* ((width (car size))
            (height (cdr size))
+           (content-height (max 0 (- height bottom-gap)))
            (svg (svg-create width height))
            (color (or (face-foreground 'shadow nil t) "gray50")))
-      (svg-rectangle svg 0 0 width height :fill color :fill-opacity 0.12)
+      (svg-rectangle svg 0 0 width content-height :fill color :fill-opacity 0.12)
+      (when label
+        (svg-text svg label :x (/ width 2) :y (/ content-height 2)
+                  :text-anchor "middle" :dominant-baseline "middle"
+                  :font-size 13 :fill color))
       (appkit-media-set-preview-size
        (svg-image svg :scale 1.0 :ascent 'center) size))))
 
@@ -1051,7 +1117,7 @@ PREFIX-STRING and FALLBACK are as in `appkit-media-insert-image-slices'."
   (let ((preview
           (or image
               (when source-size
-                (appkit-media--preview-placeholder-image
+                (appkit-media-preview-placeholder-image
                  (appkit-media-preview-fit-size
                   source-size (or max-width appkit-media-preview-max-width)
                   (or max-height appkit-media-preview-max-height)))))))
@@ -1091,13 +1157,13 @@ ACTION and HELP-ECHO apply to either the visual or its text."
     (unless image
       (appkit-ui-append-face start (point) (if loading 'shadow unavailable-face)))))
 
-(defun appkit-media-lottie-poster (file max-height &optional max-width)
+(defun appkit-media-lottie-poster (file max-height &optional max-width probe)
   "Return a drawn static Canvas poster for local Lottie FILE.
 Fit the intrinsic geometry within MAX-HEIGHT and optional MAX-WIDTH pixels.
 Renderer errors propagate; displays without Canvas return nil."
   (when (and (display-graphic-p) (image-type-available-p 'canvas))
     (require 'video-runtime)
-    (let* ((metadata (video-source-lottie-metadata file))
+    (let* ((metadata (or probe (appkit-media-image-probe file)))
            (width (plist-get metadata :width))
            (height (plist-get metadata :height))
            (scale (min (/ (float (max 1 max-height)) height)
@@ -1108,130 +1174,100 @@ Renderer errors propagate; displays without Canvas return nil."
                     (max 1 (round (* height scale))))))
       poster)))
 
+(defun appkit-media--prepare-file-image (image file options probe)
+  "Attach playback OPTIONS to IMAGE, using FILE as the default resource."
+  (let* ((options (copy-sequence options))
+         (resource (if (plist-member options :resource)
+                       (plist-get options :resource)
+                     (list (cons 'file file)))))
+    (cl-remf options :resource)
+    (apply #'appkit-media-image-with-resource image resource
+           (append options (list :interaction nil :source-probe
+                                 (and (equal file (alist-get 'file resource)) probe))))))
+
 (defun appkit-media-preview-image-from-file
-    (file &optional max-width max-height source-size)
-  "Create a cacheable inline preview from FILE.
-
-MAX-WIDTH and MAX-HEIGHT are a default-scale pixel budget and default
-to `appkit-media-preview-max-width' and `appkit-media-preview-max-height'.
-Optional SOURCE-SIZE is the intrinsic (WIDTH . HEIGHT) in positive pixels.
-Use it when FILE's dimensions cannot be read.  The returned image records
-its default-scale size and slice count.  Treat the descriptor as immutable.
-The local resource retains its animation capability with passive interaction.
-
-Display is a separate step: call `appkit-media-insert-image-slices' or
-`appkit-media-image-slice-rows' so a copy is sized to N current lines."
-  (let* ((safe-max-width
-          (max 1 (if (numberp max-width)
-                     max-width
-                   appkit-media-preview-max-width)))
-         (safe-max-height
-          (max 1 (if (numberp max-height)
-                     max-height
-                   appkit-media-preview-max-height)))
-         (file-size (or (appkit-media--image-file-size-pixels file) source-size))
+    (file &optional max-width max-height source-size &rest options)
+  "Prepare an inline preview from local FILE within a default-scale pixel budget.
+MAX-WIDTH and MAX-HEIGHT default to the configured preview limits.  SOURCE-SIZE
+is a fallback intrinsic (WIDTH . HEIGHT) when header dimensions are unavailable.
+OPTIONS are playback keywords accepted by `appkit-media-image-with-resource'.
+:resource overrides the local playback resource, including with nil for
+deferred resolution.  Interaction defaults to nil.  Each occurrence gets
+its own policy while the underlying descriptor can be shared."
+  (let* ((max-width (max 1 (or max-width appkit-media-preview-max-width)))
+         (max-height (max 1 (or max-height appkit-media-preview-max-height)))
+         (probe (appkit-media-image-probe file))
+         (lottie (eq (plist-get probe :format) 'lottie))
+         (width (plist-get probe :width))
+         (height (plist-get probe :height))
          (size (appkit-media-preview-fit-size
-                (or file-size (cons safe-max-width safe-max-height))
-                safe-max-width safe-max-height))
-         (height-spec (if (< (cdr size) (appkit-media--base-char-pixel-height))
+                (or (and width height (cons width height)) source-size (cons max-width max-height))
+                max-width max-height))
+         (height-spec (if (< (cdr size) (appkit-geometry-base-line-pixel-height))
                           (cdr size)
-                        (appkit-media-ch-height-spec
-                         (appkit-media--preview-size-rows size))))
+                        (appkit-media-ch-height-spec (appkit-media--preview-size-rows size))))
+         (type (plist-get probe :type))
+         (key (list 'preview size height-spec image-transform-smoothing
+                    (and lottie (fboundp 'video-background-color) (video-background-color))))
          (image
-          (if (eq (video-source-format file) 'lottie)
-              (appkit-media-lottie-poster file (cdr size) (car size))
-            (cl-loop
-             for type in (if (image-type-available-p 'imagemagick)
-                             '(nil imagemagick)
-                           '(nil))
-             for candidate =
-             (ignore-errors
-               (create-image file type nil
-                             :height height-spec
-                             :max-width (car size)
-                             :scale 1.0
-                             :ascent 'center))
-             when (appkit-media-image-object-valid-p candidate)
-             return candidate))))
-    (appkit-media-image-with-resource
-     (and image (appkit-media-set-preview-size image size))
-     `((file . ,file))
-     :interaction nil)))
+          (appkit-media-cached-file-presentation
+           (plist-get probe :version) key
+           (lambda ()
+             (when-let*
+                 ((poster
+                   (if lottie
+                       (appkit-media-lottie-poster file (cdr size) (car size) probe)
+                     ;; Supplying TYPE avoids a second file-header read in create-image.
+                     (and type
+                          (cl-loop for decoder in (if (image-type-available-p 'imagemagick)
+                                                 (list type 'imagemagick) (list type))
+                              thereis (ignore-errors
+                                        (create-image file decoder nil :height height-spec
+                                                      :max-width (car size) :scale 1.0
+                                                      :ascent 'center)))))))
+               (appkit-media-set-preview-size poster size))))))
+    (appkit-media--prepare-file-image image file options probe)))
 
-(defun appkit-media-one-line-preview-image-from-file (file &optional max-width fit)
-  "Prepare a nonblocking, one-row thumbnail for local FILE.
+(defun appkit-media-one-line-preview-image-from-file (file &optional max-width fit &rest options)
+  "Prepare a one-row thumbnail of local FILE for lazy display.
 
-MAX-WIDTH is an authored, default-scale pixel budget, defaulting to two
-unscaled character columns capped by `appkit-media-preview-max-width'.
-FIT defaults to `cover'; `contain' retains the full source aspect.
-The immutable `:appkit-media-thumbnail' records source, geometry, fit and a
-bounded shared first-frame Canvas, independently of the playback resource.
-One-shot decoders run asynchronously with bounded concurrency and retire
-after their first frame.  Static and disabled-autoplay thumbnails therefore
-work even in standalone strings; animation remains occurrence-owned.
-Without a native decoder (including source SVG), use the ordinary Emacs image
-decoder or return nil for text fallback; never wrap the source in another SVG.
-
-Display with `appkit-media-one-line-image-display-string'."
+MAX-WIDTH defaults to two unscaled columns capped by
+`appkit-media-preview-max-width'.  FIT is `cover' or `contain'.
+Static raster images use a shared transparent rounded poster.  Animated
+sources use a bounded asynchronous first-frame Canvas decoder when available.
+OPTIONS are forwarded to `appkit-media-image-with-resource'; :resource
+overrides the local playback source.  Display the resulting descriptor
+with `appkit-media-one-line-image-display-string'."
   (when (and (stringp file) (not (file-remote-p file))
              (file-readable-p file) (file-regular-p file))
     (let* ((file (expand-file-name file))
-           (width (max 1 (round
-                          (if (numberp max-width)
-                              max-width
-                            (min appkit-media-preview-max-width
-                                 (* 2 (appkit-media--base-char-pixel-width)))))))
-           (height (appkit-media--base-char-pixel-height))
-           (fit (or fit 'cover)))
+           (width (max 1 (round (if (numberp max-width) max-width
+                                  (min appkit-media-preview-max-width
+                                       (* 2 (appkit-geometry-base-column-pixel-width)))))))
+           (height (appkit-geometry-base-line-pixel-height))
+           (fit (or fit 'cover))
+           (probe (appkit-media-image-probe file))
+           (type (plist-get probe :type))
+           (raster (memq type '(png jpeg gif webp)))
+           (canvas (image-type-available-p 'canvas)))
       (unless (memq fit '(cover contain))
         (error "Invalid thumbnail fit: %S" fit))
-      (if (and (image-type-available-p 'canvas)
-               (or (memq (ignore-errors (image-type-from-file-header file))
-                         '(png jpeg gif webp))
-                   (memq (video-source-format file) '(apng webp lottie))))
-          (let ((thumbnail (appkit-media--thumbnail-get file width height fit)))
-            (appkit-media-image-with-resource
-             (list 'image :type 'pbm :data "P1\n2 2\n0 1\n1 0\n"
-                   :width width :height height :scale 1.0
-                   :appkit-media-nslices 1 :appkit-media-thumbnail thumbnail)
-             `((file . ,file))
-             :interaction nil
-             :fit fit))
-        (ignore-errors
-          (appkit-media-image-with-resource
-           (create-image file nil nil :height '(1 . ch)
-                         :max-width width :scale 1.0 :appkit-media-nslices 1)
-           `((file . ,file))
-           :interaction nil
-           :fit fit))))))
-
-(defun appkit-media--bytes-prefix-p (bytes offset prefix-bytes)
-  "Return non-nil when BYTES at OFFSET starts with PREFIX-BYTES."
-  (and (stringp bytes)
-       (integerp offset)
-       (>= offset 0)
-       (<= (+ offset (length prefix-bytes)) (length bytes))
-       (cl-loop for byte in prefix-bytes
-                for index from 0
-                always (= (aref bytes (+ offset index)) byte))))
-
-(defun appkit-media--webp-bytes-p-at (bytes offset)
-  "Return non-nil when BYTES has a WebP signature at OFFSET."
-  (and (appkit-media--bytes-prefix-p bytes offset '(82 73 70 70))
-       (appkit-media--bytes-prefix-p bytes (+ offset 8) '(87 69 66 80))))
-
-(defun appkit-media--known-image-signature-at-p (bytes offset)
-  "Return non-nil when BYTES has a known image signature at OFFSET."
-  (and (stringp bytes)
-       (integerp offset)
-       (>= offset 0)
-       (<= offset (length bytes))
-       (or (appkit-media--bytes-prefix-p
-            bytes offset '(137 80 78 71 13 10 26 10))
-           (appkit-media--bytes-prefix-p bytes offset '(255 216 255))
-           (appkit-media--bytes-prefix-p bytes offset '(71 73 70 56 55 97))
-           (appkit-media--bytes-prefix-p bytes offset '(71 73 70 56 57 97))
-           (appkit-media--webp-bytes-p-at bytes offset))))
+      (let ((image
+             (cond
+              ((or (and raster (or canvas (and (not (plist-get probe :animated-p))
+                                               (image-type-available-p 'svg)
+                                               (fboundp 'svg-embed-base-uri-image))))
+                   (and canvas (memq (plist-get probe :format) '(apng webp lottie))))
+               (when-let* ((thumbnail (appkit-media--thumbnail-get file width height fit nil probe)))
+                 ;; Native Canvas descriptors own their backing store.  Keep the
+                 ;; policy on a separate descriptor so rewrapping cannot copy it.
+                 (list 'image :type 'pbm :data "P1\n2 2\n0 1\n1 0\n"
+                       :width width :height height :scale 1.0
+                       :appkit-media-nslices 1 :appkit-media-thumbnail thumbnail)))
+              (type (ignore-errors
+                      (create-image file type nil :height '(1 . ch) :max-width width
+                                    :scale 1.0 :appkit-media-nslices 1))))))
+        (appkit-media--prepare-file-image image file (append options (list :fit fit)) probe)))))
 
 (defun appkit-media-normalize-image-bytes (bytes)
   "Strip a stray leading newline before recognized image BYTES."
@@ -1239,28 +1275,20 @@ Display with `appkit-media-one-line-image-display-string'."
    ((and (stringp bytes)
          (>= (length bytes) 2)
          (eq (aref bytes 0) ?\n)
-         (appkit-media--known-image-signature-at-p bytes 1))
+         (video-source-raster-type bytes 1))
     (substring bytes 1))
    ((and (stringp bytes)
          (>= (length bytes) 3)
          (eq (aref bytes 0) ?\r)
          (eq (aref bytes 1) ?\n)
-         (appkit-media--known-image-signature-at-p bytes 2))
+         (video-source-raster-type bytes 2))
     (substring bytes 2))
    (t bytes)))
 
 (defun appkit-media-bytes-to-extension (bytes fallback-extension)
   "Infer an image extension from BYTES, else return FALLBACK-EXTENSION."
-  (cond
-   ((appkit-media--bytes-prefix-p bytes 0 '(137 80 78 71 13 10 26 10))
-    "png")
-   ((appkit-media--bytes-prefix-p bytes 0 '(255 216 255))
-    "jpg")
-   ((or (appkit-media--bytes-prefix-p bytes 0 '(71 73 70 56 55 97))
-        (appkit-media--bytes-prefix-p bytes 0 '(71 73 70 56 57 97)))
-    "gif")
-   ((appkit-media--webp-bytes-p-at bytes 0) "webp")
-   (t fallback-extension)))
+  (or (nth 2 (assq (video-source-raster-type bytes) appkit-media-image-formats))
+      fallback-extension))
 
 (provide 'appkit-media-image)
 

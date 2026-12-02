@@ -11,7 +11,7 @@
     (should (equal (plist-get prefixes :rest-body) "  "))))
 
 (ert-deftest appkit-chat-avatar-placeholder-reserves-loaded-image-width ()
-  (cl-letf (((symbol-function 'appkit-chat-avatar-column-pixel-width)
+  (cl-letf (((symbol-function 'appkit-geometry-column-pixel-width)
              (lambda () 8)))
     (let ((prefixes
            (appkit-chat-avatar-prefixes nil "A" :pixel-size 32)))
@@ -24,7 +24,7 @@
              (lambda (image) (consp image)))
             ((symbol-function 'image-size)
              (lambda (&rest _args) (cons 32 32)))
-            ((symbol-function 'appkit-chat-avatar-column-pixel-width)
+            ((symbol-function 'appkit-geometry-column-pixel-width)
              (lambda () 8))
             ((symbol-function 'display-graphic-p)
              (lambda (&optional _frame) t)))
@@ -77,7 +77,7 @@
                 ((symbol-function 'frame-parameter) (lambda (&rest _args) nil)))
         (should (= 20 (appkit-chat-avatar-line-pixel-height)))
         (should (= origin (point)))
-        (should (= 10 (appkit-chat-avatar-column-pixel-width)))
+        (should (= 10 (appkit-geometry-column-pixel-width)))
         (should (= origin (point)))))))
 
 (ert-deftest appkit-chat-avatar-pixel-spacer-keeps-tty-fallback ()
@@ -92,7 +92,7 @@
              (lambda (_image) t))
             ((symbol-function 'image-size)
              (lambda (&rest _args) (cons 60 60)))
-            ((symbol-function 'appkit-chat-avatar-column-pixel-width)
+            ((symbol-function 'appkit-geometry-column-pixel-width)
              (lambda () 13)))
     (should (= 5
                (appkit-chat-avatar-image-char-width
