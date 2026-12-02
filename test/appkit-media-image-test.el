@@ -576,12 +576,12 @@
     (should (equal (plist-get (cdr image) :height) '(3 . ch)))
     (should (equal inserted '(30 30 30)))))
 
-(ert-deftest appkit-media-insert-image-preview-reserves-the-ready-layout ()
+(ert-deftest appkit-media-preview-line-reserves-the-ready-layout ()
   (let (inserted)
     (cl-letf (((symbol-function 'appkit-geometry-base-line-pixel-height)
                (lambda () 20))
               ((symbol-function 'appkit-media-preview-placeholder-image)
-               (lambda (size)
+               (lambda (size &rest _)
                  (should (equal size '(60 . 60)))
                  (list 'image :type 'svg :appkit-media-preview-size size :appkit-media-nslices 3)))
               ((symbol-function 'appkit-geometry-default-line-pixel-height)
@@ -590,21 +590,20 @@
                (lambda (image _alt _area slice)
                  (push (list (plist-get (cdr image) :height) slice) inserted)
                  (insert "x"))))
-      (dolist (image (list nil '(image :type png :appkit-media-preview-size (60 . 60)
-                                       :appkit-media-nslices 3)))
+      (dolist (image (list nil '(image :type png :appkit-media-preview-size (60 . 20)
+                                       :appkit-media-nslices 1)))
         (with-temp-buffer
           (setq inserted nil)
-          ;; A ready image keeps its own geometry if the protocol size differs.
-          (appkit-media-insert-image-preview
-           image :source-size (if image '(1000 . 1) '(100 . 100))
-           :max-width 80 :max-height 65)
+          (appkit-media-insert-preview-line
+           image :source-size '(100 . 100) :max-width 80 :max-height 65)
           (should (equal (nreverse inserted)
                          '((30 (0 0 1.0 10)) (30 (0 10 1.0 10)) (30 (0 20 1.0 10)))))
-          (should (equal (buffer-string) "x\nx\nx"))))
+          (should (equal (buffer-string) "x\nx\nx\n"))))
       (with-temp-buffer
-        (appkit-media-insert-image-preview
-         nil :fallback "Loading" :action #'ignore :help-echo "Open attachment")
-        (should (equal (buffer-string) "Loading"))
+        (cl-letf (((symbol-function 'appkit-media-preview-placeholder-image) #'ignore))
+          (appkit-media-insert-preview-line
+           nil :placeholder-label "Loading" :action #'ignore :help-echo "Open attachment"))
+        (should (equal (buffer-string) "Loading\n"))
         (should (eq (appkit-ui-action-at (point-min)) #'ignore))
         (should (equal (get-text-property (point-min) 'help-echo)
                        "Open attachment"))))))
@@ -612,9 +611,10 @@
 (ert-deftest appkit-media-preview-line-keeps-fallback-actions-and-prefix ()
   (with-temp-buffer
     (let ((prefix (appkit-ui-make-prefix-state "> " "| ")))
-      (appkit-media-insert-preview-line nil :loading t :prefix prefix :action #'ignore)
-      (cl-letf (((symbol-function 'appkit-media-insert-image-slices)
+      (cl-letf (((symbol-function 'appkit-media-preview-placeholder-image) #'ignore)
+                ((symbol-function 'appkit-media-insert-image-slices)
                  (lambda (&rest _) (insert "partial") (error "Decode failed"))))
+        (appkit-media-insert-preview-line nil :prefix prefix :action #'ignore)
         (appkit-media-insert-preview-line '(image :type png)
                                          :prefix prefix :action #'ignore
                                          :unavailable-label "[failed]"
@@ -628,6 +628,33 @@
       (should (eq (appkit-ui-action-at) #'ignore))
       (should (equal (get-text-property (point) 'line-prefix) "| "))
       (should (eq 'error (get-text-property (point) 'face))))))
+
+(ert-deftest appkit-media-preview-line-keeps-the-following-text-at-the-same-pixel ()
+  (skip-unless (and (display-graphic-p) (image-type-available-p 'svg)))
+  (save-window-excursion
+    (with-temp-buffer
+      (switch-to-buffer (current-buffer))
+      (let* ((line (appkit-geometry-base-line-pixel-height))
+             (height (* 4 line))
+             (width (* 6 line))
+             (wide (svg-image (svg-create 400 20) :scale 1.0))
+             (tall (svg-image (svg-create 20 400) :scale 1.0)))
+        (dolist (size (list nil (cons width height)))
+          (let (positions)
+            (dolist (state (list nil "Preview failed" wide tall))
+              (erase-buffer)
+              (insert "before\n")
+              (appkit-media-insert-preview-line
+               (and (consp state) state) :source-size size :max-width width :max-height height
+               :unavailable-label (and (stringp state) state))
+              (let ((anchor (point)))
+                (insert "reading\n")
+                (goto-char anchor)
+                (set-window-start nil (point-min) t)
+                (redisplay t)
+                (push (nth 2 (window-line-height nil)) positions)))
+            (should (> (car positions) height))
+            (should (apply #'= positions))))))))
 
 (ert-deftest appkit-media-preview-height-preserves-aspect-and-bounds ()
   (cl-letf (((symbol-function 'appkit-geometry-base-line-pixel-height)

@@ -984,13 +984,13 @@ nil IMAGE returns it unchanged."
              (height (cdr-safe size)))
         (max 1 (if (numberp height) (round height) 1))))))
 
-(defun appkit-media-insert-slice-newline ()
-  "Insert a newline between image slices without an extra line gap."
+(defun appkit-media-insert-slice-newline (&optional row-height)
+  "Separate image slices, reserving ROW-HEIGHT pixels even for an empty slice."
   (let ((newline-start (point)))
     (insert "\n")
     (add-text-properties newline-start (point)
-                         '(line-height t
-                           rear-nonsticky (line-height)))))
+                         (list 'line-height (if row-height (list nil row-height) t)
+                               'rear-nonsticky '(line-height)))))
 
 (defun appkit-media-image-with-height (image height)
   "Return IMAGE displayed at pixel or character-relative HEIGHT.
@@ -1009,14 +1009,15 @@ pixel buffers.  Other image descriptors are copied as before."
       (appkit-media--bind-image render-image (appkit-media--image-binding image)))
     render-image))
 
-(defun appkit-media--line-slice-geometry (image &optional slices)
+(defun appkit-media--line-slice-geometry (image &optional slot-size)
   "Return (RENDER-IMAGE SLICE-COUNT SLICE-HEIGHT) for displaying IMAGE.
 
 RENDER-IMAGE is a copy sized to SLICE-COUNT current text lines.
-SLICES, when provided, sets the line count for this occurrence."
-  (let* ((slice-count (or slices (appkit-media-image-slice-count image)))
+SLOT-SIZE is a fitted default-scale box reserved before IMAGE became ready."
+  (let* ((slice-count (if slot-size (appkit-media--preview-size-rows slot-size)
+                        (appkit-media-image-slice-count image)))
          (slice-height (appkit-geometry-default-line-pixel-height))
-         (preview-size (plist-get (cdr image) :appkit-media-preview-size))
+         (preview-size (or slot-size (plist-get (cdr image) :appkit-media-preview-size)))
          (display-size (and preview-size
                             (appkit-media-preview-display-size
                              preview-size slice-height)))
@@ -1025,8 +1026,10 @@ SLICES, when provided, sets the line count for this occurrence."
                                   (* slice-count slice-height)))))
     (when display-size
       (setf (plist-get (cdr render-image) :max-width) (car display-size)))
-    (when slices
-      (setf (plist-get (cdr render-image) :appkit-media-nslices) slices))
+    (when slot-size
+      ;; Keep both the aspect ratio and the placeholder's baseline.
+      (cl-remf (cdr render-image) :width)
+      (setf (plist-get (cdr render-image) :ascent) 'center))
     (list render-image slice-count slice-height)))
 
 (defun appkit-media-image-slice-rows (image)
@@ -1057,7 +1060,7 @@ again so the rows follow the new line height."
                row))))
 
 (defun appkit-media-insert-image-slices
-    (image &optional action prefix-string fallback help-echo slices)
+    (image &optional action prefix-string fallback help-echo slot-size)
   "Insert IMAGE as vertical line slices with optional ACTION.
 
 IMAGE should come from `appkit-media-preview-image-from-file'.  This
@@ -1067,16 +1070,16 @@ times the current line, and inserts one slice per line.  After
 
 Insert PREFIX-STRING before every slice after the first.  FALLBACK is
 the image's protocol alt text.  HELP-ECHO describes ACTION.
-SLICES overrides the image's line count for this insertion."
+SLOT-SIZE fits the image into the already reserved default-scale pixel box."
   (let ((start (point)))
     (pcase-let*
         ((`(,render-image ,slice-count ,slice-height)
-          (appkit-media--line-slice-geometry image slices))
+          (appkit-media--line-slice-geometry image slot-size))
          (label (or fallback "[image]"))
          (occurrence (appkit-media--image-occurrence render-image (length label) slice-count)))
       (dotimes (slice-index slice-count)
         (when (> slice-index 0)
-          (appkit-media-insert-slice-newline)
+          (appkit-media-insert-slice-newline (and slot-size slice-height))
           (when prefix-string
             (insert prefix-string)))
         (let ((slice-start (point))
@@ -1161,58 +1164,38 @@ Center LABEL in the content, or below the transport badge when PLAY-ICON is set.
       (svg-image svg :scale 1.0 :ascent 'center :appkit-media-preview-size size
                  :appkit-media-nslices (appkit-media--preview-size-rows size)))))
 
-(cl-defun appkit-media-insert-image-preview
-    (image &key source-size max-width max-height action prefix-string
-           (fallback "[image]") help-echo)
-  "Insert IMAGE or reserve its space while the preview loads.
-
-Pass nil for IMAGE while loading and supply the intrinsic SOURCE-SIZE
-as (WIDTH . HEIGHT) in positive pixels when known.  MAX-WIDTH and
-MAX-HEIGHT bound that placeholder at default scale.  A ready IMAGE
-carries its own layout.  The preview and FALLBACK share ACTION and HELP-ECHO.
-PREFIX-STRING and FALLBACK are as in `appkit-media-insert-image-slices'."
-  (let ((preview
-          (or image
-              (when source-size
-                (appkit-media-preview-placeholder-image
-                 (appkit-media-preview-fit-size
-                  source-size (or max-width appkit-media-preview-max-width)
-                  (or max-height appkit-media-preview-max-height)))))))
-    (if preview
-        (appkit-media-insert-image-slices
-         preview action prefix-string fallback help-echo)
-      (let ((start (point)))
-        (insert fallback)
-        (appkit-media-add-action-properties
-         start (point) action (or help-echo "Open media"))))))
-
 (cl-defun appkit-media-insert-preview-line
-    (image &key loading source-size max-width max-height prefix action help-echo
-           (fallback "[image]") (loading-label "[loading preview]")
-           (unavailable-label "[preview unavailable]") (unavailable-face 'shadow))
-  "Insert an attachment preview with the card's PREFIX and a trailing newline.
-IMAGE supplies the ready preview and FALLBACK supplies its alt text.
-When IMAGE is nil and LOADING is non-nil, reserve the declared SOURCE-SIZE
-within MAX-WIDTH and MAX-HEIGHT and use LOADING-LABEL as its fallback.
-Use UNAVAILABLE-LABEL and UNAVAILABLE-FACE for a missing or failed preview.
-ACTION and HELP-ECHO apply to either the visual or its text."
-  (let ((start (point)))
-    (when (or image loading)
+    (image &key source-size (max-width appkit-media-preview-max-width)
+           (max-height appkit-media-preview-max-height) prefix action help-echo
+           (fallback "[image]") (placeholder-label "[loading preview]")
+           unavailable-label (unavailable-face 'shadow))
+  "Insert a stable attachment preview with PREFIX and a trailing newline.
+Reserve SOURCE-SIZE, a declared (WIDTH . HEIGHT), within the default-scale
+pixel limits MAX-WIDTH and MAX-HEIGHT.  Missing dimensions reserve the
+configured box. IMAGE, its placeholder, and any failure use the same rows.
+FALLBACK is IMAGE's alt text. PLACEHOLDER-LABEL is the placeholder's alt
+text. UNAVAILABLE-LABEL shows a failure inside the reserved box, with
+UNAVAILABLE-FACE for its text fallback. ACTION and HELP-ECHO apply to all."
+  (let* ((start (point))
+         (slot (appkit-media-preview-fit-size
+                (or source-size (cons max-width max-height)) max-width max-height)))
+    (when image
       (condition-case nil
-          (appkit-media-insert-image-preview
-           image :source-size source-size :max-width max-width :max-height max-height
-           :action action :help-echo help-echo
-           :fallback (if image fallback loading-label))
+          (appkit-media-insert-image-slices image action nil fallback help-echo slot)
         (error
          (delete-region start (point))
-         (setq image nil loading nil))))
-    (unless (or image loading)
-      (insert unavailable-label)
-      (appkit-media-add-action-properties start (point) action (or help-echo "Open media")))
+         (setq image nil unavailable-label (or unavailable-label "[preview unavailable]")))))
+    (unless image
+      (let* ((label (or unavailable-label placeholder-label))
+             (placeholder (appkit-media-preview-placeholder-image slot :label unavailable-label)))
+        (if placeholder
+            (appkit-media-insert-image-slices placeholder action nil label help-echo slot)
+          (insert label)
+          (appkit-media-add-action-properties start (point) action (or help-echo "Open media")))))
     (insert "\n")
     (appkit-ui-apply-line-prefix start (point) prefix)
     (unless image
-      (appkit-ui-append-face start (point) (if loading 'shadow unavailable-face)))))
+      (appkit-ui-append-face start (point) (if unavailable-label unavailable-face 'shadow)))))
 
 (defun appkit-media-lottie-poster (file max-height &optional max-width probe)
   "Return a Canvas poster for local Lottie FILE and queue its first frame.
