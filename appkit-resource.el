@@ -60,6 +60,12 @@ the App until replacement or shutdown."
   key
   row-keys)
 
+(cl-defstruct (appkit-resource--projected-interest
+               (:include appkit-resource-interest)
+               (:copier nil))
+  "A ready value retained for previously visible rows in this projection."
+  last-visible demand)
+
 (cl-defstruct (appkit-resource-interest-update
                (:constructor appkit-resource-interest-update-create)
                (:copier nil))
@@ -612,8 +618,12 @@ Renderers should use `appkit-resource-state' for their Surface's interests."
     (when-let* ((app (appkit-surface-app surface))
                 (coordinator (appkit-app-resource-coordinator app))
                 (table (appkit-resource--surface-interests coordinator surface))
-                ((gethash key table)))
-      (appkit-resource-app-state app key))))
+                (interest (gethash key table))
+                (entry (gethash key (appkit-resource--coordinator-entries coordinator)))
+                ((or (not (appkit-resource--projected-interest-p interest))
+                     (eq (appkit-resource--projected-interest-demand interest)
+                         (appkit-resource--entry-demand entry)))))
+      (appkit-resource--entry-state entry))))
 
 (defun appkit-resource--validate-interest-update (update)
   "Return validated resource interest UPDATE."
@@ -629,10 +639,69 @@ Renderers should use `appkit-resource-state' for their Surface's interests."
       (error "Unchanged resource interest cannot carry entries")))
   update)
 
+(defun appkit-resource--projected-count (table)
+  "Count ready interests kept offscreen in TABLE."
+  (cl-loop for interest being the hash-values of table
+           count (appkit-resource--projected-interest-p interest)))
+
+(defun appkit-resource-keep-ready-rows (surface result matches-p)
+  "Keep ready files or presentations already seen by SURFACE in RESULT.
+MATCHES-P receives the original demand and a previously interested row key.
+Return non-nil only while that exact source is still part of the projection.
+This never starts a loader or preserves a pending or failed request.  Keep the
+most recently visible values within the App's separate offscreen budget."
+  (let* ((coordinator (appkit-app-resource-coordinator (appkit-surface-app surface)))
+         (previous (appkit-resource--surface-interests coordinator surface))
+         (update (appkit-render-result-resource-interest-update result)))
+    (when (and previous update
+               (eq (appkit-resource-interest-update-mode update) 'replace))
+      (let ((visible (make-hash-table :test #'equal))
+            (now (float-time))
+            (limit (appkit-resource--coordinator-max-entries coordinator))
+            held)
+        (maphash (lambda (owner table)
+                   (unless (eq owner surface)
+                     (cl-decf limit (appkit-resource--projected-count table))))
+                 (appkit-resource--coordinator-interests coordinator))
+        (dolist (interest (appkit-resource-interest-update-entries update))
+          (puthash (appkit-resource-interest-key interest) t visible))
+        (maphash
+         (lambda (key prior)
+           (when-let* (((not (gethash key visible)))
+                       (entry (gethash key (appkit-resource--coordinator-entries coordinator)))
+                       ((eq (appkit-resource-state-status (appkit-resource--entry-state entry)) 'ready))
+                       (demand (appkit-resource--entry-demand entry))
+                       ((eq (appkit-resource-demand-cache-policy demand) 'while-interested))
+                       ((or (not (appkit-resource--projected-interest-p prior))
+                            (eq demand (appkit-resource--projected-interest-demand prior))))
+                       (prior-rows (if (appkit-resource--projected-interest-p prior)
+                                       (appkit-resource-interest-row-keys prior) prior))
+                       (rows (seq-filter (lambda (row) (funcall matches-p demand row)) prior-rows)))
+             (push (make-appkit-resource--projected-interest
+                    :key key :row-keys rows :demand demand
+                    :last-visible (if (appkit-resource--projected-interest-p prior)
+                                      (appkit-resource--projected-interest-last-visible prior)
+                                    now))
+                   held)))
+         previous)
+        (when (> (length held) limit)
+          (setq held (take limit (sort held :key #'appkit-resource--projected-interest-last-visible
+                                       :reverse t))))
+        (when held
+          (setq result
+                (appkit-render-result-create
+                 :resource-demands (appkit-render-result-resource-demands result)
+                 :resource-interest-update
+                 (appkit-resource-interest-update-create
+                  :mode 'replace
+                  :entries (append (appkit-resource-interest-update-entries update) held))))))))
+  result)
+
 (defun appkit-resource--prepare-interest-table (coordinator surface entries)
   "Validate SURFACE ENTRIES and return their unique resource-key table."
   (unless (appkit-resource--proper-bounded-list-p
-           entries (appkit-resource--coordinator-max-interests coordinator))
+           entries (+ (appkit-resource--coordinator-max-interests coordinator)
+                      (appkit-resource--coordinator-max-entries coordinator)))
     (error "Surface resource interest limit exceeded"))
   (let ((table (make-hash-table :test #'equal)))
     (dolist (interest entries table)
@@ -647,15 +716,19 @@ Renderers should use `appkit-resource-state' for their Surface's interests."
         (error "Duplicate resource interest key: %S"
                (appkit-resource-interest-key interest)))
       (puthash (appkit-resource-interest-key interest)
-               (copy-sequence (appkit-resource-interest-row-keys interest))
+               (if (appkit-resource--projected-interest-p interest)
+                   interest (copy-sequence (appkit-resource-interest-row-keys interest)))
                table))
-    (let ((total (hash-table-count table)))
+    (let ((total (hash-table-count table))
+          (held (appkit-resource--projected-count table)))
       (maphash
        (lambda (owner owner-table)
          (unless (eq owner surface)
-           (setq total (+ total (hash-table-count owner-table)))))
+           (cl-incf total (hash-table-count owner-table))
+           (cl-incf held (appkit-resource--projected-count owner-table))))
        (appkit-resource--coordinator-interests coordinator))
-      (when (> total (appkit-resource--coordinator-max-interests coordinator))
+      (when (or (> held (appkit-resource--coordinator-max-entries coordinator))
+                (> (- total held) (appkit-resource--coordinator-max-interests coordinator)))
         (error "App resource interest limit exceeded")))
     table))
 
@@ -687,7 +760,14 @@ Renderers should use `appkit-resource-state' for their Surface's interests."
 (defun appkit-resource--interested-keys (coordinator &optional surface replacement)
   "Collect all owned keys, using REPLACEMENT for SURFACE when supplied."
   (let ((keys (make-hash-table :test #'equal)))
-    (cl-flet ((collect (key _rows) (puthash key t keys)))
+    (cl-flet ((collect (key rows)
+                (if (not (appkit-resource--projected-interest-p rows))
+                    (puthash key t keys)
+                  (when-let* (((not (gethash key keys)))
+                              (entry (gethash key (appkit-resource--coordinator-entries coordinator)))
+                              (demand (appkit-resource--projected-interest-demand rows))
+                              ((eq demand (appkit-resource--entry-demand entry))))
+                    (puthash key demand keys)))))
       (maphash (lambda (owner table)
                  (unless (and replacement (eq owner surface))
                    (maphash #'collect table)))
@@ -698,7 +778,8 @@ Renderers should use `appkit-resource-state' for their Surface's interests."
 (defun appkit-resource--keep-demand-p (demand interests)
   "Return non-nil when DEMAND should exist for the committed INTERESTS."
   (or (not (eq (appkit-resource-demand-cache-policy demand) 'while-interested))
-      (gethash (appkit-resource-demand-key demand) interests)))
+      (let ((owner (gethash (appkit-resource-demand-key demand) interests)))
+        (or (eq owner t) (eq owner demand)))))
 
 (defun appkit-resource--replace-entries (coordinator releases installs &optional surface interest-table)
   "Replace RELEASES with INSTALLS and transfer leases for shared acquisitions.
@@ -789,8 +870,12 @@ contains the keys that will still have an owner across all Surfaces."
            (error "Resource interest has no demand or retained entry: %S"
                   key)))
        interest-table))
-    (let ((releases (appkit-resource--retiring-entries coordinator interests seen)))
-      (when (> (+ (hash-table-count entries) (length installs) (- (length releases)))
+    (let ((releases (appkit-resource--retiring-entries coordinator interests seen))
+          (projected 0))
+      (maphash (lambda (_key interest)
+                 (unless (eq interest t) (cl-incf projected)))
+               interests)
+      (when (> (- (+ (hash-table-count entries) (length installs)) (length releases) projected)
                (appkit-resource--coordinator-max-entries coordinator))
         (error "App resource entry limit exceeded"))
       (list (nreverse installs) releases))))

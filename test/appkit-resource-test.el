@@ -818,7 +818,7 @@
 
 ;; A Surface whose rows are exactly the keys VISIBLE returns, demanded
 ;; `while-interested' through LOADER.
-(defun appkit-resource-test--keyed-surface (app loader visible)
+(defun appkit-resource-test--keyed-surface (app loader visible &optional keep)
   (appkit-open-generated-surface
    (appkit-surface-type-create
     :name 'keyed-consumer
@@ -837,18 +837,15 @@
        :merge (lambda (_old new) new)
        :resource-request (lambda (_keys) t)
        :render
-       (lambda (_surface _view _model _change)
-         (appkit-resource-rows-result
-          (mapcar (lambda (key)
-                    (list key (appkit-resource-demand-create
-                               :key key
-                               :input key
-                               :loader loader
-                               :acquisition-identity key
-                               :sharing-policy 'app-private
-                               :cache-policy 'while-interested)))
-                  (funcall visible))
-          t)))))
+       (lambda (surface _view _model _change)
+         (let* ((rows (mapcar (lambda (key)
+                                (list key (appkit-resource-demand-create
+                                           :key key :input key :loader loader
+                                           :acquisition-identity key :sharing-policy 'app-private
+                                           :cache-policy 'while-interested)))
+                              (funcall visible)))
+                (result (appkit-resource-rows-result rows t)))
+           (if keep (appkit-resource-keep-ready-rows surface result keep) result))))))
    :app app
    :identity (make-symbol "keyed")))
 
@@ -856,7 +853,7 @@
   "Run BODY with `app', `surface', `visible', `starts', `released' and `show'.
 `show' sets the visible keys and settles the resulting render."
   (declare (indent 0))
-  `(let (starts released visible app surface)
+  `(let (starts released visible keep app surface)
      (let ((loader (lambda (_context input success _failure)
                      (push input starts)
                      (funcall success (appkit-resource-value-create
@@ -866,7 +863,7 @@
                    (setq visible keys)
                    (if surface (appkit-surface-send surface 'scroll)
                      (setq surface (appkit-resource-test--keyed-surface
-                                    app loader (lambda () visible))))
+                                    app loader (lambda () visible) keep)))
                    (appkit-loop-run-pass (appkit-app-loop app))
                    (appkit-loop-run-pass (appkit-surface-loop surface))))
          (unwind-protect
@@ -893,6 +890,22 @@
     (show '(a))
     (should (equal starts '(a a)))
     (should (equal released '(a)))))
+
+(ert-deftest appkit-resource-keeps-recent-ready-rows-without-blocking-visible-work ()
+  (let ((appkit-resource-default-entry-limit 1)
+        (appkit-resource-default-interest-limit 1))
+    (appkit-resource-test--with-keyed-surface
+      (setq keep (lambda (demand row) (eq (appkit-resource-demand-key demand) row)))
+      (show '(a))
+      (show '(b))
+      (show '(a))
+      (should (equal (reverse starts) '(a b)))
+      (should-not released)
+      (show '(c))
+      (should (equal released '(b)))
+      (should (eq (appkit-resource-test--status surface 'a) 'ready))
+      (appkit-surface-stop surface)
+      (should (equal (sort released) '(a b c))))))
 
 (ert-deftest appkit-resource-while-interested-replaces-rows-at-capacity ()
   (let ((appkit-resource-default-entry-limit 2))
