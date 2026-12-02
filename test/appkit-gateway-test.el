@@ -140,8 +140,9 @@
 	    (should (equal (alist-get 'accounts result) []))
 	    (should-not (gethash id (appkit-gateway--pending client)))))))))
 
-(ert-deftest appkit-gateway-burst-completes-without-overloading-gateway ()
+(ert-deftest appkit-gateway-burst-honors-the-configured-peer-limit ()
   (appkit-gateway-test-with-state
+    (setf (appkit-gateway--max-in-flight-requests client) 32)
     (let ((remote (make-hash-table :test #'equal)) ids sent completed)
       (cl-letf (((symbol-function 'websocket-openp) (lambda (_) t))
                 ((symbol-function 'websocket-send-text)

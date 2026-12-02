@@ -1,7 +1,7 @@
 ;;; appkit-gateway.el --- Local service connections -*- lexical-binding: t; -*-
 
 ;;; Commentary:
-;; A connection owns its handshake, bounded request queue and reconnect timers.
+;; A connection owns its handshake, pending requests and reconnect timers.
 ;; Cancelling a request retires the local observer; sent mutations belong to
 ;; the service and are never replayed by this transport.
 
@@ -30,7 +30,7 @@
   stopping
   (pending (make-hash-table :test #'equal))
   (in-flight (make-hash-table :test #'equal))
-  (max-in-flight-requests 32)
+  max-in-flight-requests                  ; Non-nil for peers with a wire limit.
   send-queue
   send-queue-tail
   draining
@@ -262,8 +262,9 @@ HOOK may be a hook symbol or a list of callback functions."
       (while (and (appkit-gateway--send-queue client)
                   (appkit-gateway--ws client)
                   (websocket-openp (appkit-gateway--ws client))
-                  (< (hash-table-count (appkit-gateway--in-flight client))
-                     (appkit-gateway--max-in-flight-requests client)))
+                  (or (null (appkit-gateway--max-in-flight-requests client))
+                      (< (hash-table-count (appkit-gateway--in-flight client))
+                         (appkit-gateway--max-in-flight-requests client))))
         (let* ((id (pop (appkit-gateway--send-queue client)))
                (entry (gethash id (appkit-gateway--pending client))))
           (unless (appkit-gateway--send-queue client)
@@ -280,7 +281,8 @@ HOOK may be a hook symbol or a list of callback functions."
                                               (apply-partially #'appkit-gateway--request-timeout client)
                                               id (plist-get entry :method)))))
                     (setf (plist-get entry :payload) nil)
-                    (puthash id t (appkit-gateway--in-flight client))
+                    (when (appkit-gateway--max-in-flight-requests client)
+                      (puthash id t (appkit-gateway--in-flight client)))
                     (websocket-send-text (appkit-gateway--ws client) payload))
                 (error
                  ;; A failed write has ambiguous remote admission.  Only
@@ -306,12 +308,14 @@ REASON is a human-readable failure.  Return non-nil when ID was pending."
     t))
 
 (defun appkit-gateway--complete-wire (client id outcome value reason)
-  "Release ID's Gateway slot on its reply, even after local cancellation."
-  (when (gethash id (appkit-gateway--in-flight client))
-    (remhash id (appkit-gateway--in-flight client))
-    (unwind-protect
-        (appkit-gateway--complete client id outcome value reason)
-      (appkit-gateway--drain-send-queue client))))
+  "Settle ID on a wire reply, releasing any slot required by the peer."
+  (if (null (appkit-gateway--max-in-flight-requests client))
+      (appkit-gateway--complete client id outcome value reason)
+    (when (gethash id (appkit-gateway--in-flight client))
+      (remhash id (appkit-gateway--in-flight client))
+      (unwind-protect
+          (appkit-gateway--complete client id outcome value reason)
+        (appkit-gateway--drain-send-queue client)))))
 
 (defun appkit-gateway-cancel (client id)
   "Revoke ID's callbacks and unsent work, without canceling a sent Gateway RPC."
