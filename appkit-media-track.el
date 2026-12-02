@@ -309,32 +309,33 @@ presentations forward an already live inline without starting playback."
                 (appkit-media-track-descriptor track)))
          inline completed)
     (with-current-buffer (appkit-media-inline-host-buffer host)
-      (unwind-protect
-          (progn
-            (setq inline (if (memq presentation '(nil frame))
-                             (appkit-media--track-ensure-inline track)
-                           existing))
-            (appkit-media--track-live-host track)
-            (prog1
-                (cond
-                 ((and (null presentation) inline)
-                  (if existing
-                      (appkit-media-video-inline-toggle inline)
-                    (appkit-media-video-inline-play inline)))
-                 ((and inline
-                       (or (eq presentation 'frame)
-                           (and (eq presentation 'dedicated) (not open))))
-                  (appkit-media-present-video-inline
-                   inline (appkit-media--track-descriptor-label
-                           (appkit-media-track-descriptor track))
-                   :owner (appkit-media-inline-host-owner host)
-                   :display-function (and (eq presentation 'frame)
-                                          #'video-display-buffer-other-frame)))
-                 (open (funcall open (appkit-media-track-index track) inline presentation))
-                 (t (user-error "No media opener for this track item")))
-              (setq completed t)))
-        (when (and (not completed) inline (not (eq existing inline)))
-          (appkit-media-video-inline-close inline))))))
+      (video-with-background-cache
+        (unwind-protect
+            (progn
+              (setq inline (if (memq presentation '(nil frame))
+                               (appkit-media--track-ensure-inline track)
+                             existing))
+              (appkit-media--track-live-host track)
+              (prog1
+                  (cond
+                   ((and (null presentation) inline)
+                    (if existing
+                        (appkit-media-video-inline-toggle inline)
+                      (appkit-media-video-inline-play inline)))
+                   ((and inline
+                         (or (eq presentation 'frame)
+                             (and (eq presentation 'dedicated) (not open))))
+                    (appkit-media-present-video-inline
+                     inline (appkit-media--track-descriptor-label
+                             (appkit-media-track-descriptor track))
+                     :owner (appkit-media-inline-host-owner host)
+                     :display-function (and (eq presentation 'frame)
+                                            #'video-display-buffer-other-frame)))
+                   (open (funcall open (appkit-media-track-index track) inline presentation))
+                   (t (user-error "No media opener for this track item")))
+                (setq completed t)))
+          (when (and (not completed) inline (not (eq existing inline)))
+            (appkit-media-video-inline-close inline)))))))
 
 (defun appkit-media--track-at-point ()
   "Return the track at point or signal an interactive error."
