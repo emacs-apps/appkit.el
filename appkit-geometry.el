@@ -58,9 +58,11 @@ FRAME-PREDICATE restricts candidates by their owning frame."
   (declare (indent 1))
   `(if (null appkit-geometry--render-measurements)
        (progn ,@body)
-     (let ((key (cons (current-buffer) ,metric)))
-       (or (gethash key appkit-geometry--render-measurements)
-           (puthash key (progn ,@body) appkit-geometry--render-measurements)))))
+     (let* ((key (cons (current-buffer) ,metric))
+            (cached (gethash key appkit-geometry--render-measurements :unmeasured)))
+       (if (eq cached :unmeasured)
+           (puthash key (progn ,@body) appkit-geometry--render-measurements)
+         cached))))
 
 (defun appkit-geometry--spacing-pixels (spacing font-height)
   "Return SPACING converted to pixels relative to FONT-HEIGHT."

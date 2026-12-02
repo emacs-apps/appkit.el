@@ -117,11 +117,12 @@ FRAME defaults to the selected frame.  This query never selects FRAME."
 
 Prefer BUFFER's canonical graphical display window, then another live
 image-capable frame.  Return nil when no such frame exists."
-  (or (appkit-geometry-display-frame
-       buffer #'appkit-media-inline-image-rendering-available-p)
-      (seq-find
-       #'appkit-media-inline-image-rendering-available-p
-       (frame-list))))
+  (let ((target (or buffer (current-buffer))))
+    (appkit-geometry--measure (cons 'image-capable-frame target)
+      (or (appkit-geometry-display-frame
+           target #'appkit-media-inline-image-rendering-available-p)
+          (seq-find #'appkit-media-inline-image-rendering-available-p
+                    (frame-list))))))
 
 (defun appkit-media-image-object-valid-p (image)
   "Return non-nil when IMAGE can be rendered by Emacs."
