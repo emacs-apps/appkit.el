@@ -290,7 +290,7 @@ vertically unless TOP supplies a vertical pixel offset.  CACHE is owner-scoped."
      version (list 'circle width height bounds)
      (lambda ()
        (when (appkit-media-image-mime-type file)
-         (appkit-media--raster-poster file width height 'cover 'circle bounds
+         (appkit-media-raster-poster file width height 'cover 'circle bounds
                                       :width width :height height :appkit-media-file-version version)))
      cache)))
 
@@ -315,7 +315,7 @@ OPTIONS are per-occurrence keywords for `appkit-media-image-with-resource'."
                                  (x (min (1- width) left)) (y (min (1- height) top))
                                  (bounds (list x y (max 1 (- width x right))
                                                (max 1 (- height y bottom)))))
-                      (appkit-media--raster-poster file width height 'cover 'rect bounds
+                      (appkit-media-raster-poster file width height 'cover 'rect bounds
                                                    :height height :appkit-media-file-version version))))))
               (image (cons 'image (plist-put (copy-sequence (cdr poster)) :appkit-media-nslices
                                              (max 1 (ceiling height (appkit-geometry-base-line-pixel-height)))))))
@@ -469,6 +469,21 @@ Do not mutate the returned descriptor.  Rasterization is deferred to display."
                     (plist-get props :appkit-media-strip-offset) offset)
               (cons 'image props))))))))
 
+(defun appkit-media--svg-base-uri (path)
+  "Return an SVG base filename alongside canonical local PATH."
+  (expand-file-name ".appkit-poster.svg" (file-name-directory path)))
+
+(defun appkit-media--embed-strip-file (svg path base mime &rest attributes)
+  "Draw canonical PATH in SVG, relative to BASE wherever librsvg permits."
+  (let ((directory (file-name-directory base)))
+    ;; librsvg cannot resolve siblings outside its base directory.  Keep
+    ;; these cells self-contained without widening the SVG's file access.
+    (if (not (string-prefix-p directory path))
+        (apply #'svg-embed svg path mime nil attributes)
+      (apply #'svg-embed-base-uri-image svg
+             (mapconcat #'url-hexify-string (split-string (substring path (length directory)) "/") "/")
+             attributes))))
+
 (defun appkit-media--strip-image-from-plan (plan)
   "Prepare the zero-offset SVG and complete hotspot map for PLAN."
   (when (and (image-type-available-p 'svg) (fboundp 'svg-image))
@@ -478,42 +493,48 @@ Do not mutate the returned descriptor.  Rasterization is deferred to display."
                (geometry (plist-get plan :items))
                (items (mapcar (lambda (cell) (plist-get cell :item)) geometry))
                (nslices (max 1 (ceiling height (appkit-geometry-base-line-pixel-height))))
+               (versions (mapcar (lambda (item)
+                                   (appkit-media-file-version (plist-get item :file)))
+                                 items))
                (key (list plan nslices image-transform-smoothing
                           (and (cl-some (lambda (item) (plist-get item :play-icon)) items)
                                (list appkit-media-video-play-icon-radius-divisor
                                      appkit-media-video-play-icon-circle-opacity
                                      appkit-media-video-play-icon-triangle-opacity))
-                          (mapcar (lambda (item) (appkit-media-file-version (plist-get item :file)))
-                                  items)))
+                          versions))
                (cache (or appkit-media--horizontal-strip-images
                           (setq appkit-media--horizontal-strip-images
                                 (make-hash-table :test #'equal :weakness 'value)))))
           (or (gethash key cache)
               (let ((svg (svg-create width height :viewBox (format "0 0 %d %d" width height)))
-                    image-map)
+                    base image-map)
                 (dolist (cell geometry)
                   (let* ((item (plist-get cell :item))
                          (file (plist-get item :file))
                          (x (plist-get cell :x))
                          (w (plist-get cell :width)))
-                    (when-let* (((stringp file)) ((file-readable-p file))
-                                (mime (appkit-media-image-mime-type file)))
-                      (svg-embed svg file mime nil :x x :y 0 :width w :height height
-                                 :preserveAspectRatio (if (eq (plist-get item :fit) 'cover)
-                                                          "xMidYMid slice" "xMidYMid meet"))
+                    (when-let* ((mime (appkit-media-image-mime-type file))
+                                (path (file-truename file)))
+                      (unless base (setq base (appkit-media--svg-base-uri path)))
+                      (appkit-media--embed-strip-file
+                       svg path base mime :x x :y 0 :width w :height height
+                       :preserveAspectRatio (if (eq (plist-get item :fit) 'cover)
+                                                "xMidYMid slice" "xMidYMid meet"))
                       (when (plist-get item :play-icon)
                         (appkit-media-append-video-play-icon svg w height x 0)))
                     (push (list `(rect . ((,x . 0) . (,(+ x w) . ,height)))
                                 (plist-get cell :id) '(:pointer hand :help-echo "Open media"))
                           image-map)))
                 (setq image-map (nreverse image-map))
-                (when-let* ((image (svg-image
-                                    svg :ascent 'center :height height :scale 1.0
+                (when-let* ((image
+                             (apply #'svg-image svg :ascent 'center :height height :scale 1.0
                                     :map image-map :original-map (copy-tree image-map t)
                                     :appkit-media-nslices nslices
                                     :appkit-media-strip-widths
                                     (mapcar (lambda (cell) (plist-get cell :width)) geometry)
-                                    :appkit-media-strip-offset 0)))
+                                    :appkit-media-strip-offset 0
+                                    :appkit-media-file-version versions
+                                    (and base (list :base-uri base)))))
                   (puthash (copy-tree key) image cache)))))
       (error nil))))
 
@@ -643,16 +664,22 @@ Do not mutate the returned descriptor.  Rasterization is deferred to display."
           ('rounded (let ((r (/ (min w h) 5.0))) (svg-rectangle clip x y w h :rx r :ry r)))
           ('rect (svg-rectangle clip x y w h)))))
     (apply #'svg-embed-base-uri-image svg name :x x :y y :width w :height h
-           :preserveAspectRatio (if (eq fit 'cover) "xMidYMid slice" "xMidYMid meet")
+           :preserveAspectRatio (pcase fit
+                                  ('cover "xMidYMid slice")
+                                  ('contain-start "xMinYMin meet")
+                                  (_ "xMidYMid meet"))
            (and shape '(:clip-path "url(#thumb)")))))
 
-(defun appkit-media--raster-poster (file width height fit &optional shape bounds &rest properties)
-  "Fit FILE into a WIDTH by HEIGHT SVG with optional clipping and PROPERTIES."
+(defun appkit-media-raster-poster (file width height fit &optional shape bounds &rest properties)
+  "Draw local image FILE in a WIDTH by HEIGHT SVG.
+FIT is `cover', `contain' or `contain-start' (aligned top left).
+SHAPE optionally clips to `circle', `rounded' or `rect' within BOUNDS
+(X Y W H).  PROPERTIES are passed to `svg-image'."
   (let* ((path (file-truename file))
          (layout (list (url-hexify-string (file-name-nondirectory path)) width height fit shape bounds))
          (svg (svg-create width height)))
     (apply #'appkit-media--draw-raster-poster svg layout)
-    (apply #'svg-image svg :base-uri (expand-file-name ".appkit-poster.svg" (file-name-directory path))
+    (apply #'svg-image svg :base-uri (appkit-media--svg-base-uri path)
            :ascent 'center :scale 1.0 :appkit-media-intrinsic-size (cons width height)
            :appkit-media-poster-layout layout properties)))
 
@@ -669,7 +696,7 @@ BACKGROUND applies to opaque Canvas posters.  PROBE is FILE's image metadata."
          (key (list (or (plist-get probe :version) file) width height fit background)))
     (or (gethash key appkit-media--thumbnail-cache)
         (when-let* ((poster (if static
-                                (appkit-media--raster-poster file width height fit 'rounded nil
+                                (appkit-media-raster-poster file width height fit 'rounded nil
                                                             :appkit-media-file-version (plist-get probe :version))
                               (video-canvas-create width height "#999999"))))
           (let ((thumbnail (appkit-media--thumbnail-create
@@ -1179,7 +1206,7 @@ its own policy while the underlying descriptor can be shared."
               ((and width height (< (* (car size) height) (* (cdr size) width))
                     (memq type '(jpeg png gif webp)) (image-type-available-p 'svg)
                     (fboundp 'svg-embed-base-uri-image))
-               (appkit-media--raster-poster file (car size) (cdr size) 'contain nil nil
+               (appkit-media-raster-poster file (car size) (cdr size) 'contain nil nil
                                             :appkit-media-file-version (plist-get probe :version)))
               (decoder
                (ignore-errors

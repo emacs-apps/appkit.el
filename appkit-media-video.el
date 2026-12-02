@@ -162,7 +162,7 @@ When NAMESPACE is nil, clear every decorated preview."
           (plist-get properties :base-uri) (plist-get properties :appkit-media-file-version)))
    ((plist-get properties :file)
     (when-let* ((version (appkit-media-file-version (plist-get properties :file))))
-      (cons 'file version)))
+      (cons 'file (cons (file-truename (car version)) (cdr version)))))
    ((plist-get properties :data)
     (list 'data (plist-get properties :data) (plist-get properties :type)))))
 
@@ -178,14 +178,18 @@ When NAMESPACE is nil, clear every decorated preview."
              (height (max 1 (round (cdr size))))
              (svg (svg-create width height))
              (ref (and filter (funcall filter svg width height))))
-        (if (eq (car source) 'poster)
-            (let ((box (apply #'svg-node svg 'svg :width width :height height
-                              :viewBox (format "0 0 %s %s" (nth 1 input) (nth 2 input))
-                              (and ref (list :filter ref)))))
-              (apply #'appkit-media--draw-raster-poster box input))
-          (apply #'svg-embed svg input mime (not file-p)
-                 :x 0 :y 0 :width width :height height
-                 (and ref (list :filter ref))))
+        (let ((attrs (append (list :x 0 :y 0 :width width :height height)
+                             (and ref (list :filter ref)))))
+          (pcase (car source)
+            ('poster
+             (let ((box (apply #'svg-node svg 'svg
+                               :viewBox (format "0 0 %s %s" (nth 1 input) (nth 2 input))
+                               attrs)))
+               (apply #'appkit-media--draw-raster-poster box input)))
+            ('file
+             (apply #'svg-embed-base-uri-image svg
+                    (url-hexify-string (file-name-nondirectory input)) attrs))
+            ('data (apply #'svg-embed svg input mime t attrs))))
         (when (and (numberp dim) (> dim 0))
           (svg-rectangle svg 0 0 width height :fill "#000000" :fill-opacity dim))
         (when play-icon (appkit-media-append-video-play-icon svg width height))
@@ -248,6 +252,9 @@ POSTER-ONLY drops playback and slot metadata, e.g. for an unrevealed spoiler."
                        :appkit-media-preview-size :appkit-media-nslices))
             (when (plist-member props p)
               (setq display (plist-put display p (plist-get props p)))))
+          (when (eq (car source) 'file)
+            (setf (plist-get display :base-uri) (appkit-media--svg-base-uri (cadr source))
+                  (plist-get display :appkit-media-file-version) (cdr source)))
           (unless poster-only
             (dolist (p '(:appkit-media-playback :appkit-media-slot-key))
               (when (plist-member props p)

@@ -273,11 +273,38 @@
                           (insert (image-property updated :data))
                           (libxml-parse-xml-region (point-min) (point-max))))
                    (href (dom-attr (car (dom-by-tag svg 'image)) 'href)))
-              (should (equal (base64-decode-string
-                              (substring href (1+ (string-match "," href))))
-                             blue)))))
+              (should (equal href (file-name-nondirectory file)))
+              (should (equal (image-property image :data) (image-property updated :data)))
+              (should-not (equal (image-property image :appkit-media-file-version)
+                                 (image-property updated :appkit-media-file-version)))
+              (should (equal file (expand-file-name href (file-name-directory
+                                                          (image-property updated :base-uri))))))))
       (dolist (path (list file replacement))
         (when (file-exists-p path) (delete-file path))))))
+
+(ert-deftest appkit-media-horizontal-strip-resolves-files-without-completion-case-folding ()
+  (skip-unless (and (image-type-available-p 'svg) (fboundp 'libxml-parse-xml-region)))
+  (let* ((dir (make-temp-file "appkit-strip-dirs" t))
+         (first (expand-file-name "Album/a #.svg" dir))
+         (second (expand-file-name "album/a #.svg" dir))
+         (blue "<svg xmlns='http://www.w3.org/2000/svg' width='2' height='2'><rect width='2' height='2' fill='blue'/></svg>"))
+    (unwind-protect
+        (progn
+          (skip-unless (not (file-name-case-insensitive-p dir)))
+          (dolist (file (list first second)) (make-directory (file-name-directory file) t))
+          (with-temp-file first (insert (string-replace "blue" "red" blue)))
+          (with-temp-file second (insert blue))
+          (let* ((read-file-name-completion-ignore-case t)
+                 (items (mapcar (lambda (file) (list :file file :display-width 10))
+                                (list first second)))
+                 (image (appkit-media-horizontal-strip-image items 10 0))
+                 (refs (with-temp-buffer
+                         (insert (image-property image :data))
+                         (mapcar (lambda (node) (dom-attr node 'href))
+                                 (dom-by-tag (libxml-parse-xml-region (point-min) (point-max)) 'image)))))
+            (should (equal (car refs) "a%20%23.svg"))
+            (should (equal (cadr refs) (concat "data:image/svg+xml;base64," (base64-encode-string blue t))))))
+      (delete-directory dir t))))
 
 (ert-deftest appkit-media-horizontal-strip-plan-is-renderer-independent ()
   "Strip geometry should be reusable without constructing an SVG."
