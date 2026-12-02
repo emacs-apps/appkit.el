@@ -50,17 +50,66 @@ FRAME-PREDICATE restricts candidates by their owning frame."
                (appkit-geometry-display-window buffer frame-predicate)))
     (window-frame window)))
 
-(defun appkit-geometry-default-line-pixel-height ()
-  "Return the default-face line height for the current buffer in pixels."
-  (save-excursion
-    (let ((window (appkit-geometry-display-window)))
-      (max 1
-           (or (and window
-                    (eq (window-buffer window) (current-buffer))
-                    (ignore-errors (window-font-height window 'default)))
-               (ignore-errors (default-line-height))
-               (frame-char-height)
-               16)))))
+(defvar appkit-geometry--render-measurements nil
+  "Pixel measurements shared for one Surface render pass.")
+
+(defmacro appkit-geometry--measure (metric &rest body)
+  "Compute BODY once per buffer and METRIC within a render pass."
+  (declare (indent 1))
+  `(if (null appkit-geometry--render-measurements)
+       (progn ,@body)
+     (let ((key (cons (current-buffer) ,metric)))
+       (or (gethash key appkit-geometry--render-measurements)
+           (puthash key (progn ,@body) appkit-geometry--render-measurements)))))
+
+(defun appkit-geometry--spacing-pixels (spacing font-height)
+  "Return SPACING converted to pixels relative to FONT-HEIGHT."
+  (cond
+   ((integerp spacing) spacing)
+   ((floatp spacing) (round (* spacing font-height)))
+   ((consp spacing)
+    (+ (appkit-geometry--spacing-pixels (car spacing) font-height)
+       (appkit-geometry--spacing-pixels (cdr spacing) font-height)))
+   (t 0)))
+
+(defun appkit-geometry-default-line-pixel-height (&optional include-spacing)
+  "Return remapped default-face height, adding line spacing if INCLUDE-SPACING.
+When the buffer is hidden, use Emacs's default line-height estimate."
+  (appkit-geometry--measure (if include-spacing 'spaced-height 'font-height)
+    (save-excursion
+      (let* ((window (appkit-geometry-display-window))
+             (height (and window (ignore-errors (window-font-height window 'default)))))
+        (max 1 (or (and height
+                        (+ height
+                           (if include-spacing
+                               (appkit-geometry--spacing-pixels
+                                (or line-spacing
+                                    (frame-parameter (window-frame window) 'line-spacing))
+                                height)
+                             0)))
+                   (ignore-errors (default-line-height))
+                   (frame-char-height) 16))))))
+
+(defun appkit-geometry-column-pixel-width ()
+  "Return the current buffer's remapped default-face column width in pixels."
+  (appkit-geometry--measure 'font-width
+    (save-excursion
+      (let ((window (appkit-geometry-display-window)))
+        (max 1 (or (and window (ignore-errors (window-font-width window 'default)))
+                   (ignore-errors
+                     (string-pixel-width (propertize " " 'face 'default)
+                                         (current-buffer)))
+                   (frame-char-width) 1))))))
+
+(defun appkit-geometry-base-column-pixel-width ()
+  "Return one column at the display frame's unscaled default font size."
+  (appkit-geometry--measure 'base-width
+    (max 1 (frame-char-width (appkit-geometry-display-frame)))))
+
+(defun appkit-geometry-base-line-pixel-height ()
+  "Return one line at the display frame's unscaled default font size."
+  (appkit-geometry--measure 'base-height
+    (max 1 (frame-char-height (appkit-geometry-display-frame)))))
 
 (defun appkit-geometry-columns-pixel-width (columns &optional window)
   "Return pixel width for COLUMNS using WINDOW's remapped buffer metrics."

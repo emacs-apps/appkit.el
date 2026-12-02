@@ -915,55 +915,10 @@ SLICES overrides the image's line count for this insertion."
       (when occurrence
         (appkit-media-inline-mount start (point))))))
 
-(defun appkit-media--char-pixel-width ()
-  "Return one default-face column width for the current render target."
-  (save-excursion
-    (let ((window (appkit-geometry-display-window)))
-      (max 1
-           (or (and window
-                    (ignore-errors (window-font-width window 'default)))
-               (and (fboundp 'string-pixel-width)
-                    (ignore-errors
-                      (string-pixel-width
-                       (propertize " " 'face 'default)
-                       (current-buffer))))
-               (frame-char-width)
-               1)))))
-
-(defun appkit-media--char-pixel-height ()
-  "Return the default character height for the current buffer in pixels.
-
-Use a window displaying the target buffer when possible.  This deliberately
-does not use `line-pixel-height': asynchronous rendering can run while the
-selected window displays an unrelated full-size image, making that function
-return the source image height instead of a character height."
-  (save-excursion
-    (let ((window (appkit-geometry-display-window)))
-      (max 1
-           (or (and window
-                    (ignore-errors
-                      (window-font-height window 'default)))
-               (ignore-errors (default-line-height))
-               (frame-char-height)
-               16)))))
-
-(defun appkit-media--base-char-pixel-width ()
-  "Return unscaled default-face width for the current render target."
-  (let ((window (appkit-geometry-display-window)))
-    (max 1
-         (or (and window
-                  (frame-char-width (window-frame window)))
-             (frame-char-width)
-             1))))
-
-(defun appkit-media--base-char-pixel-height ()
-  "Return unscaled default-face height for the current render target."
-  (let ((window (appkit-geometry-display-window)))
-    (max 1
-         (or (and window
-                  (frame-char-height (window-frame window)))
-             (frame-char-height)
-             16))))
+(defalias 'appkit-media--char-pixel-width #'appkit-geometry-column-pixel-width)
+(defalias 'appkit-media--char-pixel-height #'appkit-geometry-default-line-pixel-height)
+(defalias 'appkit-media--base-char-pixel-width #'appkit-geometry-base-column-pixel-width)
+(defalias 'appkit-media--base-char-pixel-height #'appkit-geometry-base-line-pixel-height)
 
 (defun appkit-media--pixels->chars-width (pixels)
   "Convert PIXELS to character columns using current frame metrics."

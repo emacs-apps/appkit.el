@@ -248,6 +248,7 @@ The optional media companion is present only after media helpers were loaded."
 Return the successful Renderer's closed companion result."
   (let ((renderer (appkit-surface-renderer surface))
         (appkit-surface--rendering surface)
+        (appkit-geometry--render-measurements (make-hash-table :test #'equal))
         render-result
         render-condition)
     (unless (appkit-surface--owns-host-p surface)
