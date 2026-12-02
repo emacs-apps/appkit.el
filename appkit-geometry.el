@@ -90,16 +90,17 @@ When the buffer is hidden, use Emacs's default line-height estimate."
                    (ignore-errors (default-line-height))
                    (frame-char-height) 16))))))
 
-(defun appkit-geometry-column-pixel-width ()
-  "Return the current buffer's remapped default-face column width in pixels."
-  (appkit-geometry--measure 'font-width
-    (save-excursion
-      (let ((window (appkit-geometry-display-window)))
-        (max 1 (or (and window (ignore-errors (window-font-width window 'default)))
-                   (ignore-errors
-                     (string-pixel-width (propertize " " 'face 'default)
-                                         (current-buffer)))
-                   (frame-char-width) 1))))))
+(defun appkit-geometry-column-pixel-width (&optional window)
+  "Return one remapped default-face column in pixels for WINDOW or this buffer."
+  (appkit-geometry--measure (if window (cons 'font-width window) 'font-width)
+    (let ((win (or window (appkit-geometry-display-window))))
+      (with-current-buffer (if window (window-buffer window) (current-buffer))
+        (save-excursion
+          (max 1 (or (and win (ignore-errors (window-font-width win 'default)))
+                     (ignore-errors
+                       (string-pixel-width (propertize " " 'face 'default)
+                                           (current-buffer)))
+                     (frame-char-width (and win (window-frame win))))))))))
 
 (defun appkit-geometry-base-column-pixel-width ()
   "Return one column at the display frame's unscaled default font size."
@@ -113,30 +114,7 @@ When the buffer is hidden, use Emacs's default line-height estimate."
 
 (defun appkit-geometry-columns-pixel-width (columns &optional window)
   "Return pixel width for COLUMNS using WINDOW's remapped buffer metrics."
-  (let* ((win (or window (appkit-geometry-display-window)))
-         (frame (and (window-live-p win) (window-frame win)))
-         (buffer (and (window-live-p win) (window-buffer win)))
-         (char-width
-          (or (and (frame-live-p frame)
-                   (display-graphic-p frame)
-                   (fboundp 'string-pixel-width)
-                   (ignore-errors
-                     (string-pixel-width
-                      (propertize "0" 'face 'default)
-                      buffer)))
-              (and (frame-live-p frame)
-                   (let* ((font (ignore-errors (face-font 'default frame)))
-                          (info (and font (ignore-errors (font-info font frame)))))
-                     (when info
-                       (let ((width (aref info 11)))
-                         (if (> width 0) width (aref info 10))))))
-              (and (frame-live-p frame) (frame-char-width frame))
-              (frame-char-width)
-              1)))
-    (* (max 0 columns)
-       (if (and (frame-live-p frame) (display-graphic-p frame))
-           (max 1 char-width)
-         1))))
+  (* (max 0 columns) (appkit-geometry-column-pixel-width window)))
 
 (defvar appkit-geometry-line-prefix-columns 0
   "Display prefix width, in columns, for a row currently being inserted.
