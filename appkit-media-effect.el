@@ -15,7 +15,8 @@
 (require 'subr-x)
 (require 'appkit-effect)
 (require 'appkit-media-playback)
-(require 'appkit-media-resource)
+(require 'appkit-media-transfer)
+(require 'appkit-media-viewer)
 
 (cl-defstruct (appkit-media-acquisition
                (:constructor appkit-media--acquisition-create)
@@ -112,13 +113,18 @@ MAX-FILESIZE (bytes) and VALIDATE-IMAGE also apply to ready cache entries."
    context input #'ignore resolve reject))
 
 (cl-defstruct (appkit-media-file-cache
-               (:constructor appkit-media-file-cache-create (&optional (limit 256)))
+               (:constructor appkit-media--file-cache-create (completed))
                (:copier nil))
   "Session-owned file acquisition for renderers outside a Surface.
-LIMIT bounds completed entries.  Pending work is retained until completion."
+Pending work is retained until completion."
   (entries (make-hash-table :test #'equal))
-  (completed (progn (cl-check-type limit (integer 1 *)) (make-ring limit)))
+  completed
   clearing)
+
+(cl-defun appkit-media-file-cache-create (&optional (limit 256))
+  "Create a session-owned file cache retaining up to LIMIT completed entries."
+  (cl-check-type limit (integer 1 *))
+  (appkit-media--file-cache-create (make-ring limit)))
 
 (cl-defstruct (appkit-media--file-entry (:copier nil))
   status file cancel)

@@ -31,7 +31,7 @@
 (require 'appkit-core)
 (require 'appkit-input-object)
 (require 'appkit-media-image)
-(require 'appkit-media-resource)
+(require 'appkit-media-file)
 
 (cl-defstruct (appkit-attachment
                (:constructor appkit-attachment--create)

@@ -10,7 +10,7 @@
 
 (require 'cl-lib)
 (require 'appkit-media-image)
-(require 'appkit-media-resource)
+(require 'appkit-media-viewer)
 (require 'appkit-surface)
 (require 'video-inline)
 

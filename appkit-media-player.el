@@ -20,7 +20,7 @@
 (require 'cl-lib)
 (require 'subr-x)
 (require 'appkit-core)
-(require 'appkit-media-resource)
+(require 'appkit-media-file)
 
 (defcustom appkit-media-audio-player-command
   (cond

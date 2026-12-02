@@ -19,7 +19,7 @@
 (require 'subr-x)
 (require 'svg nil t)
 (require 'appkit-media-image)
-(require 'appkit-media-resource)
+(require 'appkit-media-source)
 (require 'appkit-task-queue)
 
 (defcustom appkit-media-video-preview-concurrency 2
