@@ -737,6 +737,8 @@
 
 (ert-deftest appkit-directory-mark-mode-is-opt-in ()
   (appkit-directory-test--with-surface
+    (when (and (fboundp 'evil-local-mode) (bound-and-true-p evil-local-mode))
+      (evil-local-mode -1))
     (should-not (bound-and-true-p appkit-directory-mark-mode))
     (should-not (eq (key-binding (kbd "m")) #'appkit-directory-mark))
     (appkit-directory-mark-mode 1)

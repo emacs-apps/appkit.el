@@ -247,6 +247,7 @@ Safe to call multiple times."
        'appkit-directory-mode appkit-evil-directory-initial-state))
     (appkit-evil-define-readonly-keys 'appkit-directory-mode-map)
     (appkit-bindings-enable-evil 'appkit-directory-mark-mode-map)
+    (add-hook 'appkit-directory-mark-mode-hook #'appkit-evil-normalize-keymaps)
     (appkit-bindings-enable-evil 'appkit-chatbuf-mode-map)
     (appkit-bindings-enable-evil 'appkit-chat-compose-timeline-mode-map)))
 

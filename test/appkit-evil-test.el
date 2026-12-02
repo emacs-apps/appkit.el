@@ -163,6 +163,19 @@
               (execute-kbd-macro (kbd key)))
             (should (equal calls '(second first)))))))))
 
+(ert-deftest appkit-evil-directory-mark-bindings-follow-mode-toggle ()
+  (with-temp-buffer
+    (appkit-directory-mode)
+    (evil-local-mode 1)
+    (evil-normal-state)
+    (let ((before (key-binding "m")))
+      (should-not (eq before #'appkit-directory-mark))
+      (appkit-directory-mark-mode 1)
+      (should (eq (key-binding "m") #'appkit-directory-mark))
+      (should (eq (key-binding (kbd "M-n")) #'appkit-directory-next-marked))
+      (appkit-directory-mark-mode -1)
+      (should (eq (key-binding "m") before)))))
+
 (ert-deftest appkit-evil-directory-uses-section-navigation ()
   (appkit-evil-setup)
   (with-temp-buffer
