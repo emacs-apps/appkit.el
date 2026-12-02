@@ -8,6 +8,46 @@
 (require 'appkit-media-effect)
 (require 'appkit-test-helper)
 
+(ert-deftest appkit-media-file-cache-retains-pending-work-while-evicting-completions ()
+  (let ((cache (appkit-media-file-cache-create 1))
+        (file (make-temp-file "appkit-file-cache-"))
+        resolve notified)
+    (unwind-protect
+        (progn
+          (should-not (appkit-media-file-cache-get
+                       cache 'pending (lambda (ok _fail) (setq resolve ok) nil)
+                       (lambda (key) (push key notified))))
+          (appkit-media-file-cache-get
+           cache 'missing (lambda (_ok fail) (funcall fail "missing") nil) #'ignore)
+          (should (eq 'loading (appkit-media-file-cache-status cache 'pending)))
+          (funcall resolve file)
+          (should (equal '(pending) notified))
+          (should-not (appkit-media-file-cache-status cache 'missing))
+          (should (equal file (appkit-media-file-cache-get cache 'pending nil nil)))
+          (delete-file file)
+          (should-not (appkit-media-file-cache-get cache 'pending nil nil))
+          (should-not (appkit-media-file-cache-status cache 'pending)))
+      (when (file-exists-p file) (delete-file file)))))
+
+(ert-deftest appkit-media-file-cache-interrupted-start-can-retry ()
+  (let ((cache (appkit-media-file-cache-create)) stale)
+    (should
+     (eq 'interrupted
+         (condition-case nil
+             (appkit-media-file-cache-get
+              cache 'key
+              (lambda (resolve _reject) (setq stale resolve) (signal 'quit nil))
+              (lambda (_) (ert-fail "Retired request published")))
+           (quit 'interrupted))))
+    (should-not (appkit-media-file-cache-status cache 'key))
+    (should (catch 'exit
+              (appkit-media-file-cache-get
+               cache 'key (lambda (_ok _fail) (throw 'exit t)) #'ignore)))
+    (funcall stale "retired")
+    (appkit-media-file-cache-get
+     cache 'key (lambda (_ok fail) (funcall fail "new attempt") nil) #'ignore)
+    (should (eq 'failed (appkit-media-file-cache-status cache 'key)))))
+
 (ert-deftest appkit-media-resource-classifies-canonical-resources ()
   (should (equal "cat%20photo.PNG"
                  (appkit-media-url-filename

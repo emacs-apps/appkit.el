@@ -11,6 +11,7 @@
 ;;; Code:
 
 (require 'cl-lib)
+(require 'ring)
 (require 'subr-x)
 (require 'appkit-effect)
 (require 'appkit-media-playback)
@@ -109,6 +110,109 @@ MAX-FILESIZE (bytes) and VALIDATE-IMAGE also apply to ready cache entries."
   "Load cached image INPUT for the Resource companion protocol."
   (appkit-media-image-acquisition-start
    context input #'ignore resolve reject))
+
+(cl-defstruct (appkit-media-file-cache
+               (:constructor appkit-media-file-cache-create (&optional (limit 256)))
+               (:copier nil))
+  "Session-owned file acquisition for renderers outside a Surface.
+LIMIT bounds completed entries.  Pending work is retained until completion."
+  (entries (make-hash-table :test #'equal))
+  (completed (progn (cl-check-type limit (integer 1 *)) (make-ring limit)))
+  clearing)
+
+(cl-defstruct (appkit-media--file-entry (:copier nil))
+  status file cancel)
+
+(defun appkit-media-file-cache-status (cache key)
+  "Return KEY's state in CACHE: nil, `loading', `ready' or `failed'."
+  (when-let* ((entry (gethash key (appkit-media-file-cache-entries cache))))
+    (appkit-media--file-entry-status entry)))
+
+(defun appkit-media--file-cache-remember (cache key entry)
+  "Keep completed ENTRY in CACHE and retire its oldest completed key."
+  (let ((ring (appkit-media-file-cache-completed cache))
+        (entries (appkit-media-file-cache-entries cache)))
+    (when (= (ring-length ring) (ring-size ring))
+      (pcase-let ((`(,old-key . ,old) (ring-remove ring)))
+        (when (eq old (gethash old-key entries))
+          (remhash old-key entries)
+          (when-let* ((cancel (appkit-media--file-entry-cancel old)))
+            (funcall cancel)))))
+    (ring-insert ring (cons key entry))))
+
+(defun appkit-media-file-cache-get (cache key start notify &optional retry-delay)
+  "Return KEY's readable file in CACHE, starting an acquisition when cold.
+If START is nil, only consult CACHE.  Otherwise it takes resolve and reject
+functions and returns an Appkit cancellation capability or nil.
+NOTIFY receives KEY after asynchronous settlement.  On
+failure, RETRY-DELAY seconds later the entry expires and NOTIFY runs again."
+  (let* ((entries (appkit-media-file-cache-entries cache))
+         (entry (gethash key entries)))
+    (when (and entry (eq (appkit-media--file-entry-status entry) 'ready)
+               (not (appkit-media-readable-file-p (appkit-media--file-entry-file entry))))
+      (remhash key entries)
+      (setq entry nil))
+    (unless (or entry (null start) (appkit-media-file-cache-clearing cache))
+      (setq entry (make-appkit-media--file-entry :status 'loading))
+      (puthash key entry entries)
+      (let ((starting t))
+        (cl-labels
+            ((current-p () (eq entry (gethash key entries)))
+             (settle (file)
+               (when (and (current-p) (eq (appkit-media--file-entry-status entry) 'loading))
+                 (setf (appkit-media--file-entry-status entry) (if file 'ready 'failed)
+                       (appkit-media--file-entry-file entry) file
+                       (appkit-media--file-entry-cancel entry) nil)
+                 (appkit-media--file-cache-remember cache key entry)
+                 (when (and (not file) retry-delay)
+                   (let ((timer (run-at-time
+                                 retry-delay nil
+                                 (lambda ()
+                                   (when (current-p)
+                                     (remhash key entries)
+                                     (setf (appkit-media--file-entry-cancel entry) nil)
+                                     (funcall notify key))))))
+                     (setf (appkit-media--file-entry-cancel entry)
+                           (lambda () (cancel-timer timer)))))
+                 (unless starting (funcall notify key)))))
+          (unwind-protect
+              (let ((capability
+                     (condition-case nil
+                         (funcall start #'settle (lambda (_reason) (settle nil)))
+                       (error (settle nil) nil))))
+                (when capability
+                  (let ((cancel (appkit-cancellation-cancel capability)))
+                    (cond ((not (current-p)) (funcall cancel))
+                          ((eq (appkit-media--file-entry-status entry) 'loading)
+                           (setf (appkit-media--file-entry-cancel entry) cancel)))))
+                (setq starting nil))
+            ;; Permit a fresh acquisition after quit or a caller-owned throw.
+            (when (and starting (current-p)
+                       (eq (appkit-media--file-entry-status entry) 'loading))
+              (remhash key entries))))))
+    (and entry (eq entry (gethash key entries)) (appkit-media--file-entry-file entry))))
+
+(defun appkit-media-file-cache-clear (cache)
+  "Revoke CACHE, cancel pending work and retries, and return its former keys."
+  (unless (appkit-media-file-cache-clearing cache)
+    (let* ((entries (appkit-media-file-cache-entries cache))
+           (keys (hash-table-keys entries))
+           (values (hash-table-values entries))
+           conditions)
+      (setf (appkit-media-file-cache-clearing cache) t)
+      (clrhash entries)
+      (setf (appkit-media-file-cache-completed cache)
+            (make-ring (ring-size (appkit-media-file-cache-completed cache))))
+      (unwind-protect
+          (appkit--run-cleanup-items
+           values
+           (lambda (entry)
+             (when-let* ((cancel (appkit-media--file-entry-cancel entry)))
+               (funcall cancel)))
+           (lambda (condition) (push condition conditions)))
+        (setf (appkit-media-file-cache-clearing cache) nil))
+      (appkit--warn-cleanup-conditions conditions 'appkit-media)
+      keys)))
 
 (defun appkit-media-file-presentation-start
     (_context file _observe resolve reject)
