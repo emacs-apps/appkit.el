@@ -415,6 +415,33 @@
           (should (= scans 1))
           (should (equal '((one two)) notifications)))))))
 
+(ert-deftest appkit-scroll-observed-media-use-painted-rows-during-render ()
+  (appkit-test-with-surface
+    (let ((inhibit-read-only t) (windows '(test-window)) (range '(1 . 2)) notifications)
+      (erase-buffer)
+      (insert (propertize "a" 'row 'one) (propertize "b" 'row 'two))
+      (cl-letf (((symbol-function 'get-buffer-window-list) (lambda (&rest _) windows))
+                ((symbol-function 'window-live-p) (lambda (w) (eq w 'test-window)))
+                ((symbol-function 'window-buffer) (lambda (_) appkit-test-buffer))
+                ((symbol-function 'appkit-scroll-window-visible-range)
+                 (lambda (&rest _) (should-not appkit-surface--rendering) range)))
+        (let ((observer (appkit-scroll-observe-property
+                         appkit-test-surface 'row
+                         (lambda (_) (push (appkit-scroll-visible-property-values 'row)
+                                           notifications)))))
+          (setq range '(2 . 3))
+          (let ((appkit-surface--rendering appkit-test-surface))
+            (should (equal '(one) (appkit-scroll-visible-property-values 'row)))
+            (should (appkit-scroll-observer-deferred-check-handle observer)))
+          (appkit-scroll-observer--run-deferred-check observer)
+          (should (equal '((two)) notifications))
+          (let ((appkit-surface--rendering appkit-test-surface))
+            (should (equal '(two) (appkit-scroll-visible-property-values 'row)))
+            (setq windows nil)
+            (should-not (appkit-scroll-visible-property-values 'row)))
+          (appkit-scroll-observer-cancel observer)
+          (should-not appkit-scroll--property-views))))))
+
 (ert-deftest appkit-scroll-observe-property-ignores-window-traversal-order ()
   (with-temp-buffer
     (insert (propertize "one" 'row '(session "one"))

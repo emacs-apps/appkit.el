@@ -40,6 +40,12 @@
   visible-p
   window-state-function)
 
+(cl-defstruct (appkit-scroll--property-view (:constructor appkit-scroll--property-view-create))
+  observer values)
+
+(defvar-local appkit-scroll--property-views nil
+  "Observed property sets for the current Surface, keyed by property name.")
+
 (defun appkit-scroll-near-start-p (position start threshold)
   "Return non-nil when POSITION is within THRESHOLD characters of START.
 
@@ -343,26 +349,41 @@ windows does not report a loss of visibility.  At least one callback is needed."
             (setf (appkit-scroll-observer-checking-p observer) nil)))))))
 
 (defun appkit-scroll-visible-property-values (property)
-  "Return distinct PROPERTY values intersecting this buffer's visible windows."
-  (let ((seen (make-hash-table :test #'equal)) values)
-    (dolist (window (get-buffer-window-list (current-buffer) nil t))
-      (when-let* ((range (appkit-scroll-window-visible-range window)))
-        (let ((position (car range)) (end (cdr range)))
-          (while (< position end)
-            (when-let* ((value (get-text-property position property))
-                        ((not (gethash value seen))))
-              (puthash value t seen)
-              (push value values))
-            (setq position (next-single-property-change position property nil end))))))
-    (nreverse values)))
+  "Return distinct PROPERTY values intersecting this buffer's visible windows.
+While a Surface changes text, an observed property retains its last visible
+set until redisplay supplies the new window geometry."
+  (let* ((windows (get-buffer-window-list (current-buffer) nil t))
+         (view (and appkit-surface--rendering
+                    (alist-get property appkit-scroll--property-views)))
+         (observer (and view (appkit-scroll--property-view-observer view))))
+    (cond
+     ((null windows) nil)
+     ((and observer (eq (appkit-scroll-observer-owner observer) appkit-surface--rendering))
+      (unless (appkit-scroll-observer-checking-p observer)
+        (appkit-scroll-observer--defer-check observer))
+      (appkit-scroll--property-view-values view))
+     (t
+      (let ((seen (make-hash-table :test #'equal)) values)
+        (dolist (window windows)
+          (when-let* ((range (appkit-scroll-window-visible-range window)))
+            (let ((position (car range)) (end (cdr range)))
+              (while (< position end)
+                (when-let* ((value (get-text-property position property))
+                            ((not (gethash value seen))))
+                  (puthash value t seen)
+                  (push value values))
+                (setq position (next-single-property-change position property nil end))))))
+        (nreverse values))))))
 
 (defun appkit-scroll-observe-property (surface property function)
   "Call FUNCTION with SURFACE when its visible PROPERTY values change.
 Use the same Surface-owned observer as history paging.  FUNCTION runs in
 the Surface buffer, including when its last visible window disappears.
 Only changes to the visible set matter, not window or frame traversal order."
-  (let ((previous (make-hash-table :test #'equal)))
-    (dolist (value (appkit-scroll-visible-property-values property))
+  (let* ((previous (make-hash-table :test #'equal))
+         (view (appkit-scroll--property-view-create
+                :values (appkit-scroll-visible-property-values property))))
+    (dolist (value (appkit-scroll--property-view-values view))
       (puthash value t previous))
     (let ((check
            (lambda (&rest _)
@@ -375,11 +396,23 @@ Only changes to the visible set matter, not window or frame traversal order."
                  (clrhash previous)
                  (dolist (value current)
                    (puthash value t previous))
+                 (setf (appkit-scroll--property-view-values view) current)
                  (funcall function surface))))))
-      (appkit-scroll-observer-install
-       surface
-       :start-function check
-       :visibility-function check))))
+      (let ((observer (appkit-scroll-observer-install
+                       surface :start-function check :visibility-function check)))
+        (when (appkit-scroll-observer-p observer)
+          (setf (appkit-scroll--property-view-observer view) observer
+                (alist-get property appkit-scroll--property-views) view)
+          (push (appkit-register-handle
+                 surface 'function
+                 (lambda ()
+                   (when-let* ((buffer (appkit-scroll-observer-buffer observer))
+                               ((buffer-live-p buffer)))
+                     (with-current-buffer buffer
+                       (when (eq view (alist-get property appkit-scroll--property-views))
+                         (setf (alist-get property appkit-scroll--property-views nil 'remove) nil))))))
+                (appkit-scroll-observer-handles observer)))
+        observer))))
 
 (provide 'appkit-scroll)
 
