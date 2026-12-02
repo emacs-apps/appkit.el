@@ -150,7 +150,8 @@ When NAMESPACE is nil, clear every decorated preview."
 
 (defun appkit-media--decoration-source-key (properties)
   "Return the versioned file or typed image data in PROPERTIES."
-  (if-let* ((file (plist-get properties :file)))
+  (if-let* ((file (or (plist-get properties :file)
+                      (plist-get properties :appkit-media-poster-file))))
       (when-let* ((path (expand-file-name file))
                   (attrs (file-attributes path)))
         (list 'file path (file-attribute-modification-time attrs)

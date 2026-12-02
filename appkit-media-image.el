@@ -680,20 +680,19 @@ Do not mutate the returned descriptor.  Rasterization is deferred to display."
                 (video-inline-prepare inline))))
         (error (appkit-media--thumbnail-finish job (error-message-string err)))))))
 
-(defun appkit-media--static-thumbnail (file width height fit)
-  "Prepare a transparent rounded thumbnail of FILE at WIDTH by HEIGHT using FIT."
+(defun appkit-media--raster-poster (file width height fit &optional rounded)
+  "Fit local FILE into a transparent WIDTH by HEIGHT SVG, optionally ROUNDED."
   (let* ((path (file-truename file))
-         (svg (svg-create width height))
-         (clip (svg-clip-path svg :id "thumb"))
-         (radius (/ (min width height) 5.0)))
-    (svg-rectangle clip 0 0 width height :rx radius :ry radius)
-    ;; The file stays on disk until redisplay requests pixels.  Percent
-    ;; encoding protects both the URI and its XML attribute.
-    (svg-embed-base-uri-image svg (url-hexify-string (file-name-nondirectory path))
-                              :width width :height height :clip-path "url(#thumb)"
-                              :preserveAspectRatio (if (eq fit 'cover)
-                                                       "xMidYMid slice" "xMidYMid meet"))
-    (svg-image svg :base-uri (expand-file-name ".appkit-thumbnail.svg" (file-name-directory path))
+         (svg (svg-create width height)))
+    (when rounded
+      (let ((radius (/ (min width height) 5.0)))
+        (svg-rectangle (svg-clip-path svg :id "thumb") 0 0 width height
+                       :rx radius :ry radius)))
+    (apply #'svg-embed-base-uri-image svg (url-hexify-string (file-name-nondirectory path))
+           :width width :height height
+           :preserveAspectRatio (if (eq fit 'cover) "xMidYMid slice" "xMidYMid meet")
+           (and rounded '(:clip-path "url(#thumb)")))
+    (svg-image svg :base-uri (expand-file-name ".appkit-poster.svg" (file-name-directory path))
                :ascent 'center :scale 1.0)))
 
 (defun appkit-media--thumbnail-get (file width height fit &optional background probe)
@@ -709,7 +708,7 @@ BACKGROUND applies to opaque Canvas posters.  PROBE is FILE's image metadata."
          (key (list (or (plist-get probe :version) file) width height fit background)))
     (or (gethash key appkit-media--thumbnail-cache)
         (when-let* ((poster (if static
-                                (appkit-media--static-thumbnail file width height fit)
+                                (appkit-media--raster-poster file width height fit t)
                               (video-canvas-create width height "#999999"))))
           (let ((thumbnail (appkit-media--thumbnail-create
                             :source file :width width :height height :animated-p animated
@@ -1215,16 +1214,25 @@ its own policy while the underlying descriptor can be shared."
            (lambda ()
              (when-let*
                  ((poster
-                   (if lottie
-                       (appkit-media-lottie-poster file (cdr size) (car size) probe)
-                     ;; Supplying TYPE avoids a second file-header read in create-image.
-                     (and type
-                          (cl-loop for decoder in (if (image-type-available-p 'imagemagick)
+                   (cond
+                    (lottie (appkit-media-lottie-poster file (cdr size) (car size) probe))
+                    ;; A width-limited panorama still reserves a full row.  Preserve
+                    ;; that box when the loading placeholder becomes a real image.
+                    ((and width height (< (* (car size) height) (* (cdr size) width))
+                          (memq type '(jpeg png gif webp)) (image-type-available-p 'svg)
+                          (fboundp 'svg-embed-base-uri-image))
+                     (when-let* ((box (appkit-media--raster-poster
+                                       file (car size) (cdr size) 'contain)))
+                       (setf (plist-get (cdr box) :appkit-media-poster-file) file)
+                       box))
+                    (type
+                     (cl-loop for decoder in (if (image-type-available-p 'imagemagick)
                                                  (list type 'imagemagick) (list type))
                               thereis (ignore-errors
                                         (create-image file decoder nil :height height-spec
                                                       :max-width (car size) :scale 1.0
                                                       :ascent 'center)))))))
+               (setf (plist-get (cdr poster) :appkit-media-file-version) (plist-get probe :version))
                (appkit-media-set-preview-size poster size))))))
     (appkit-media--prepare-file-image image file options probe)))
 
