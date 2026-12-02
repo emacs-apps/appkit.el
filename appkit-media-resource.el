@@ -59,20 +59,20 @@ The function receives one local filename."
   :group 'appkit-media)
 
 (defconst appkit-media--cache-extensions
-  '("webp" "png" "jpg" "jpeg" "gif" "bmp" "heic" "heif"
-    "tif" "tiff" "svg" "svgz" "lottie" "img")
+  (append (mapcan (lambda (format) (copy-sequence (cddr format)))
+                  appkit-media-image-formats)
+          '("img"))
   "Media cache extension candidates.")
 
 (defconst appkit-media-image-accept-headers
   '(("Accept" . "image/png,image/webp,image/*;q=0.8,*/*;q=0.1"))
   "HTTP headers used when acquiring image previews.")
 
-(defconst appkit-media--curl-security-arguments
-  '("--proto" "=https" "--proto-redir" "=https" "--max-redirs" "5")
-  "Curl arguments restricting remote media and redirects to HTTPS.")
-
 (defvar appkit-media--pending-transfers nil
   "FIFO list of remote media transfers waiting to start.")
+
+(defvar appkit-media--pending-transfer-tail nil
+  "Last cons of the pending transfer FIFO.")
 
 (defvar appkit-media--active-transfer-count 0
   "Number of remote media transfers currently active.")
@@ -87,9 +87,7 @@ The function receives one local filename."
                (:constructor appkit-media--transfer-create))
   "One atomic remote transfer and all of its interested callers."
   target
-  identity
-  url
-  headers
+  request
   staging-directory
   part-file
   listeners
@@ -138,7 +136,7 @@ The function receives one local filename."
   (and (stringp url)
        (not (string-empty-p url))))
 
-(defun appkit-media--https-url-p (url)
+(defun appkit-media-https-url-p (url)
   "Return non-nil when URL is a curl-config-safe HTTPS URL.
 
 The authority must contain a host and no credentials.  Literal whitespace,
@@ -172,7 +170,7 @@ capability URLs there.  They are played directly and never cached."
 
 (defun appkit-media--local-or-https-source-p (source)
   "Return non-nil when SOURCE is an existing local file or HTTPS URL."
-  (or (appkit-media--https-url-p source)
+  (or (appkit-media-https-url-p source)
       (appkit-media-file-present-p source)))
 
 (defun appkit-media--validate-headers (headers)
@@ -300,11 +298,9 @@ ordinary clipboard files remain user-owned."
 
 (defun appkit-media-image-file-name-p (filename)
   "Return non-nil when FILENAME looks like an image file."
-  (and (stringp filename)
-       (string-match-p
-        (rx "." (or "png" "jpg" "jpeg" "gif" "webp" "bmp" "svg"
-                    "svgz" "heic" "heif" "tif" "tiff") string-end)
-        (downcase (car (split-string filename "[?#]"))))))
+  (when (stringp filename)
+    (let ((ext (file-name-extension (downcase (car (split-string filename "[?#]"))))))
+      (and (not (equal ext "img")) (member ext appkit-media--cache-extensions)))))
 
 (defun appkit-media-video-file-name-p (filename)
   "Return non-nil when FILENAME looks like a video file."
@@ -341,21 +337,9 @@ applications must perform that adaptation at their protocol boundary."
         (when value
           (push (cons key value) normalized))))
     (setq normalized (nreverse normalized))
-    (when (and (not (alist-get 'mime-type normalized))
-               (appkit-media-resource-source-format normalized))
-      (let ((name (or (alist-get 'name normalized)
-                      (alist-get 'url normalized)
-                      (alist-get 'file normalized) ""))
-            (file (alist-get 'file normalized)))
-        (setf (alist-get 'mime-type normalized)
-              (if (or (string-match-p "\\.lottie\\(?:[?#].*\\)?\\'" (downcase name))
-                      (and (appkit-media-readable-file-p file)
-                           (condition-case nil
-                               (equal (appkit-media--read-file-prefix file 4)
-                                      "PK\003\004")
-                             (file-error nil))))
-                  "application/zip+dotlottie"
-                "application/lottie+json"))))
+    (unless (alist-get 'mime-type normalized)
+      (when-let* ((mime (appkit-media--resource-lottie-mime normalized)))
+        (setf (alist-get 'mime-type normalized) mime)))
     normalized))
 
 (cl-defun appkit-media-resource-create (&key file url name mime-type)
@@ -371,18 +355,22 @@ operations that transfer or open the resource."
      (name . ,name)
      (mime-type . ,mime-type))))
 
-(defun appkit-media-resource-source-format (resource)
-  "Identify Lottie RESOURCE for acquisition and presentation routing.
-Canonical MIME and filename metadata remain useful before download.
-Once acquired, video.el selects its decoder from the local content."
+(defun appkit-media--resource-lottie-mime (resource)
+  "Return the Lottie media type declared or detected for RESOURCE."
   (let* ((mime (downcase (or (alist-get 'mime-type resource) "")))
          (file (alist-get 'file resource))
-         (name (or (alist-get 'name resource)
-                   (alist-get 'url resource) file "")))
-    (when (or (member mime '("application/lottie+json" "application/zip+dotlottie"))
-              (string-match-p "\\.lottie\\(?:[?#].*\\)?\\'" (downcase name))
-              (and file (eq (video-source-format file) 'lottie)))
-      'lottie)))
+         (name (or (alist-get 'name resource) (alist-get 'url resource) file "")))
+    (cond ((member mime '("application/lottie+json" "application/zip+dotlottie")) mime)
+          ((string-match-p "\\.lottie\\(?:[?#].*\\)?\\'" (downcase name))
+           "application/zip+dotlottie")
+          ((and file (appkit-media-file-present-p file))
+           (let ((probe (appkit-media-image-probe file t)))
+             (when (eq (plist-get probe :format) 'lottie)
+               (plist-get probe :mime)))))))
+
+(defun appkit-media-resource-source-format (resource)
+  "Return `lottie' for local Lottie content or declared Lottie RESOURCE."
+  (when (appkit-media--resource-lottie-mime resource) 'lottie))
 
 (cl-defun appkit-media-resource-poster
     (resource width height &key fit background)
@@ -770,7 +758,7 @@ dedicated surface, or close the returned session."
         (setq source file))
        ((and (eq kind 'video) (appkit-media--loopback-stream-url-p url))
         (setq source url))
-       ((appkit-media--https-url-p url)
+       ((appkit-media-https-url-p url)
         (if (or (eq kind 'image) (eq cache-policy 'none))
             (setq source url)
           (setq cache-file
@@ -926,9 +914,7 @@ dedicated surface, or close the returned session."
                  :transfer transfer
                  :success success
                  :error error)))
-    (setf (appkit-media--transfer-listeners transfer)
-          (append (appkit-media--transfer-listeners transfer)
-                  (list handle)))
+    (push handle (appkit-media--transfer-listeners transfer))
     handle))
 
 (defun appkit-media--finish-transfer (transfer side value)
@@ -936,7 +922,7 @@ dedicated surface, or close the returned session."
   (unless (appkit-media--transfer-done-p transfer)
     (setf (appkit-media--transfer-done-p transfer) t)
     (let ((target (appkit-media--transfer-target transfer))
-          (listeners (appkit-media--transfer-listeners transfer)))
+          (listeners (nreverse (appkit-media--transfer-listeners transfer))))
       (setf (appkit-media--transfer-listeners transfer) nil)
       (when (eq transfer (gethash target appkit-media--inflight-transfers))
         (remhash target appkit-media--inflight-transfers))
@@ -951,8 +937,9 @@ dedicated surface, or close the returned session."
             (target (appkit-media--transfer-target transfer)))
         (unless (file-regular-p part)
           (error "Remote transfer produced no regular partial file"))
-        (rename-file part target t)
-        (appkit-media--finish-transfer transfer 'success target))
+        (appkit-media--finish-transfer
+         transfer 'success
+         (appkit-media--publish-file part target (appkit-media--transfer-request transfer))))
     ((error quit)
      (appkit-media--finish-transfer
       transfer 'error (appkit-media--async-error-text err)))))
@@ -979,26 +966,32 @@ dedicated surface, or close the returned session."
      transfer 'error (appkit-media--async-error-text error-data)))
   (appkit-media--schedule-transfers))
 
+(defun appkit-media--download (request part success failure)
+  "Start the HTTPS GET described by REQUEST and write its response to PART."
+  (let* ((redirects (plist-get request :allow-redirects))
+         (limit (plist-get request :max-filesize))
+         (plz-curl-default-args
+          (append '("--disable" "--silent" "--compressed" "--globoff")
+                  (when redirects '("--location"))
+                  '("--proto" "=https" "--proto-redir" "=https" "--max-redirs")
+                  (list (if redirects "5" "0"))
+                  (when limit (list "--max-filesize" (number-to-string limit))))))
+    (plz 'get (plist-get request :url)
+      :headers (copy-tree (plist-get request :headers))
+      :as (list 'file part) :noquery t :timeout (plist-get request :max-time)
+      :then success :else failure)))
+
 (defun appkit-media--start-transfer (transfer)
   "Start pending remote TRANSFER, containing setup errors locally."
   (setf (appkit-media--transfer-active-p transfer) t)
   (cl-incf appkit-media--active-transfer-count)
   (condition-case err
-      (let ((plz-curl-default-args
-             (append
-              '("--disable")
-              plz-curl-default-args
-              appkit-media--curl-security-arguments)))
-        (setf (appkit-media--transfer-process transfer)
-              (plz 'get (appkit-media--transfer-url transfer)
-                :headers (appkit-media--transfer-headers transfer)
-                :as `(file ,(appkit-media--transfer-part-file transfer))
-                :noquery t
-                :then (lambda (file)
-                        (appkit-media--remote-transfer-succeeded transfer file))
-                :else (lambda (error-data)
-                        (appkit-media--remote-transfer-failed
-                         transfer error-data)))))
+      (setf (appkit-media--transfer-process transfer)
+            (appkit-media--download
+             (appkit-media--transfer-request transfer)
+             (appkit-media--transfer-part-file transfer)
+             (lambda (file) (appkit-media--remote-transfer-succeeded transfer file))
+             (lambda (reason) (appkit-media--remote-transfer-failed transfer reason))))
     ((error quit)
      (appkit-media--release-active-transfer transfer)
      (appkit-media--finish-transfer
@@ -1012,13 +1005,18 @@ dedicated surface, or close the returned session."
       (while (and appkit-media--pending-transfers
                   (< appkit-media--active-transfer-count limit))
         (let ((transfer (pop appkit-media--pending-transfers)))
+          (unless appkit-media--pending-transfers
+            (setq appkit-media--pending-transfer-tail nil))
           (unless (appkit-media--transfer-done-p transfer)
             (appkit-media--start-transfer transfer)))))))
 
 (defun appkit-media--enqueue-transfer (transfer)
   "Append remote TRANSFER to the shared scheduler."
-  (setq appkit-media--pending-transfers
-        (append appkit-media--pending-transfers (list transfer)))
+  (let ((cell (list transfer)))
+    (if appkit-media--pending-transfers
+        (setcdr appkit-media--pending-transfer-tail cell)
+      (setq appkit-media--pending-transfers cell))
+    (setq appkit-media--pending-transfer-tail cell))
   (appkit-media--schedule-transfers))
 
 (defun appkit-media--cancel-underlying-transfer (transfer)
@@ -1026,10 +1024,12 @@ dedicated surface, or close the returned session."
   (unless (appkit-media--transfer-done-p transfer)
     (setq appkit-media--pending-transfers
           (delq transfer appkit-media--pending-transfers))
+    (when (eq (car appkit-media--pending-transfer-tail) transfer)
+      (setq appkit-media--pending-transfer-tail (last appkit-media--pending-transfers)))
     (appkit-media--release-active-transfer transfer)
-    (when-let* ((process (appkit-media--transfer-process transfer)))
-      (when (process-live-p process)
-        (delete-process process)))
+    (when-let* ((process (appkit-media--transfer-process transfer))
+                ((process-live-p process)))
+      (delete-process process))
     (appkit-media--finish-transfer transfer 'error "transfer canceled")
     (appkit-media--schedule-transfers)))
 
@@ -1052,35 +1052,41 @@ underlying request is canceled only after its final caller detaches."
         (appkit-media--cancel-underlying-transfer transfer))
       t)))
 
-(defun appkit-media--resource-transfer-identity (resource headers)
-  "Return byte-source identity for canonical RESOURCE and HEADERS."
-  (if-let* ((file (alist-get 'file resource)))
-      (list 'file (expand-file-name file))
-    (list 'url (alist-get 'url resource) (copy-tree headers))))
+(defun appkit-media--check-file-limit (file limit)
+  (when (and limit (> (file-attribute-size (file-attributes file)) limit))
+    (error "Media exceeds the %d byte limit" limit)))
 
-(defun appkit-media--copy-local-resource-atomically (file target)
-  "Copy FILE to TARGET without exposing partial final contents."
-  (if (and (file-exists-p target)
-           (fboundp 'file-equal-p)
-           (file-equal-p file target))
+(defun appkit-media--publish-file (part target request)
+  "Publish staged PART to TARGET according to REQUEST's cache policy."
+  (appkit-media--check-file-limit part (plist-get request :max-filesize))
+  (if-let* ((image-cache (plist-get request :image-cache)))
+      (pcase-let* ((`(,base ,fallback ,validate) image-cache)
+                   (prefix (appkit-media--normalize-image-cache-file part))
+                   (extension (appkit-media-bytes-to-extension prefix fallback))
+                   (final (concat base "." extension)))
+        (when (and validate (not (appkit-media-image-file-supported-p part)))
+          (error "Downloaded content is not a supported image"))
+        (rename-file part final t)
+        (appkit-media--delete-open-cache-files base final)
+        final)
+    (rename-file part target t)
+    target))
+
+(defun appkit-media--copy-local-resource-atomically (file target request)
+  "Stage FILE beside TARGET before applying REQUEST's publication policy."
+  (appkit-media--check-file-limit file (plist-get request :max-filesize))
+  (if (and (null (plist-get request :image-cache)) (file-exists-p target) (file-equal-p file target))
       target
-    (let* ((staging-directory (appkit-media--transfer-staging target))
-           (part (expand-file-name "copy.part" staging-directory))
-           completed)
+    (let* ((directory (appkit-media--transfer-staging target))
+           (part (expand-file-name "copy.part" directory)))
       (unwind-protect
           (progn
             (copy-file file part)
-            (rename-file part target t)
-            (setq completed t)
-            target)
-        (unless completed
-          (when (file-exists-p part)
-            (ignore-errors (delete-file part))))
-        (when (file-directory-p staging-directory)
-          (ignore-errors (delete-directory staging-directory t)))))))
+            (appkit-media--publish-file part target request))
+        (delete-directory directory t)))))
 
 (cl-defun appkit-media-copy-or-download-resource-async
-    (resource target success error &key headers)
+    (resource target success error &key headers max-filesize max-time (allow-redirects t))
   "Atomically copy or download canonical RESOURCE into TARGET.
 
 Remote bytes are written to an exclusive partial file beside TARGET and only
@@ -1089,23 +1095,36 @@ requests share work only when target, source, and headers all match; a
 different source targeting an active destination is rejected.  Each caller
 receives an independently cancelable handle.  Local copies complete
 synchronously and return nil.  SUCCESS receives the completed target path;
-ERROR receives a readable reason.  HEADERS are forwarded for remote requests."
+ERROR receives a readable reason.  MAX-FILESIZE bounds bytes, MAX-TIME
+bounds seconds, and nil ALLOW-REDIRECTS disables all redirect following."
+  (appkit-media--acquire-file resource target success error headers
+                              max-filesize max-time allow-redirects nil))
+
+(defun appkit-media--acquire-file
+    (resource target success error headers max-filesize max-time allow-redirects image-cache)
+  "Acquire RESOURCE with the supplied transfer and publication policy."
   (unless (functionp success)
     (error "Appkit media SUCCESS callback must be a function"))
   (unless (functionp error)
     (error "Appkit media ERROR callback must be a function"))
   (appkit-media--validate-headers headers)
+  (when (and max-filesize (not (and (integerp max-filesize) (> max-filesize 0))))
+    (error "MAX-FILESIZE must be a positive byte count"))
+  (when (and max-time (not (and (numberp max-time) (> max-time 0))))
+    (error "MAX-TIME must be a positive duration"))
   (let* ((resource (appkit-media-resource-normalize resource))
          (target (expand-file-name target))
          (file (alist-get 'file resource))
          (url (alist-get 'url resource))
-         (identity (appkit-media--resource-transfer-identity resource headers))
+         (request (list :url url :headers (copy-tree headers)
+                        :max-filesize max-filesize :max-time max-time
+                        :allow-redirects allow-redirects :image-cache image-cache))
          (existing (gethash target appkit-media--inflight-transfers)))
     (condition-case err
         (progn
           (when (and (appkit-media-url-present-p url)
                      (not (appkit-media-file-present-p file))
-                     (not (appkit-media--https-url-p url)))
+                     (not (appkit-media-https-url-p url)))
             (error "Remote media URL must use HTTPS"))
           (make-directory
            (or (file-name-directory target) default-directory) t)
@@ -1117,12 +1136,11 @@ ERROR receives a readable reason.  HEADERS are forwarded for remote requests."
                  "target already has an active transfer from another source")
               (appkit-media--invoke-transfer-callback
                success 'success
-               (appkit-media--copy-local-resource-atomically file target)))
+               (appkit-media--copy-local-resource-atomically file target request)))
             nil)
            ((appkit-media-url-present-p url)
             (if existing
-                (if (equal identity
-                           (appkit-media--transfer-identity existing))
+                (if (equal request (appkit-media--transfer-request existing))
                     (appkit-media--add-transfer-handle
                      existing success error)
                   (appkit-media--invoke-transfer-callback
@@ -1136,9 +1154,7 @@ ERROR receives a readable reason.  HEADERS are forwarded for remote requests."
                      (transfer
                       (appkit-media--transfer-create
                        :target target
-                       :identity identity
-                       :url url
-                       :headers (copy-tree headers)
+                       :request request
                        :staging-directory staging-directory
                        :part-file part))
                      handle
@@ -1166,7 +1182,7 @@ ERROR receives a readable reason.  HEADERS are forwarded for remote requests."
        nil))))
 
 (defun appkit-media--normalize-image-cache-file (file)
-  "Remove a recognized leading newline sequence from image cache FILE."
+  "Remove a spurious leading newline from staged FILE and return its prefix."
   (let* ((prefix (appkit-media--read-file-prefix file 64))
          (normalized (appkit-media-normalize-image-bytes prefix))
          (skip (- (length prefix) (length normalized))))
@@ -1187,71 +1203,41 @@ ERROR receives a readable reason.  HEADERS are forwarded for remote requests."
               (ignore-errors (delete-file part))))
           (when (file-directory-p staging-directory)
             (ignore-errors (delete-directory staging-directory t))))))
-    file))
+    normalized))
+
+(defun appkit-media-image-file-supported-p (file)
+  "Return non-nil if FILE has an image header supported by a local decoder."
+  (let* ((probe (appkit-media-image-probe file t))
+         (format (plist-get probe :format))
+         (type (plist-get probe :type)))
+    (if (eq format 'lottie)
+        (ignore-errors (video-source-lottie-metadata file))
+      (and type (image-type-available-p type)
+           (or (not (memq format '(jpeg png gif webp apng)))
+               (and (> (or (plist-get probe :width) 0) 0)
+                    (> (or (plist-get probe :height) 0) 0)))))))
 
 (cl-defun appkit-media-cache-image-resource-async
-    (resource cache-base success error &key headers)
-  "Acquire canonical image RESOURCE below CACHE-BASE atomically.
-
-Detect the image suffix from downloaded bytes, remove stale sibling cache
-files, and call SUCCESS with the final local filename.  ERROR receives a
-readable reason.  Return the opaque transfer handle from the shared transfer
-runtime, or nil after synchronous work.  HEADERS defaults to
-`appkit-media-image-accept-headers'."
+    (resource cache-base success error &key headers max-filesize max-time
+              (allow-redirects t) validate-image)
+  "Acquire image RESOURCE and publish one file below CACHE-BASE atomically.
+SUCCESS receives the final path, ERROR a readable reason.  VALIDATE-IMAGE
+requires a supported content header before replacing a cached image.
+MAX-FILESIZE, MAX-TIME and ALLOW-REDIRECTS govern the underlying transfer."
   (unless (and (stringp cache-base) (not (string-empty-p cache-base)))
     (error "Appkit media CACHE-BASE must be a non-empty string"))
-  (unless (functionp success)
-    (error "Appkit media SUCCESS callback must be a function"))
-  (unless (functionp error)
-    (error "Appkit media ERROR callback must be a function"))
   (let* ((resource (appkit-media-resource-normalize resource))
          (cache-base (expand-file-name cache-base))
-         (name (or (appkit-media-resource-name resource) ""))
-         (hint (downcase (or (file-name-extension name) "img")))
-         (fallback-extension
-          (if (member hint appkit-media--cache-extensions) hint "img"))
-         (download-target (format "%s.img" cache-base)))
-    (appkit-media-copy-or-download-resource-async
-     resource download-target
-     (lambda (downloaded)
-       (when-let* ((target
-                    (condition-case err
-                        (let* ((source
-                                (cond
-                                 ((file-exists-p downloaded) downloaded)
-                                 ((appkit-media-image-cache-existing-file
-                                   cache-base))
-                                 (t
-                                  (error
-                                   "Downloaded image cache entry disappeared"))))
-                               (source
-                                (appkit-media--normalize-image-cache-file
-                                 source))
-                               (bytes
-                                (appkit-media-normalize-image-bytes
-                                 (appkit-media--read-file-prefix source 64)))
-                               (extension
-                                (if (eq (appkit-media-resource-source-format resource)
-                                        'lottie)
-                                    (if (equal (alist-get 'mime-type resource)
-                                               "application/zip+dotlottie")
-                                        "lottie" fallback-extension)
-                                  (appkit-media-bytes-to-extension
-                                   bytes fallback-extension)))
-                               (target
-                                (format "%s.%s" cache-base extension)))
-                          (unless (string-equal (expand-file-name source)
-                                                (expand-file-name target))
-                            (rename-file source target t))
-                          (appkit-media--delete-open-cache-files
-                           cache-base target)
-                          target)
-                      ((error quit)
-                       (funcall error (error-message-string err))
-                       nil))))
-         (funcall success target)))
-     error
-     :headers (or headers appkit-media-image-accept-headers))))
+         (name (appkit-media-resource-name resource))
+         (hint (downcase (or (and name (file-name-extension name)) "img")))
+         (extension (cond ((equal (alist-get 'mime-type resource) "application/zip+dotlottie")
+                           "lottie")
+                          ((member hint appkit-media--cache-extensions) hint)
+                          (t "img"))))
+    (appkit-media--acquire-file
+     resource (concat cache-base ".img") success error
+     (or headers appkit-media-image-accept-headers) max-filesize max-time
+     allow-redirects (list cache-base extension validate-image))))
 
 (defun appkit-media--video-cache-target (cache-key cache-directory)
   "Return stable video target for CACHE-KEY in CACHE-DIRECTORY."

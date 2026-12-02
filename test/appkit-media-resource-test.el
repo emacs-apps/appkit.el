@@ -1350,6 +1350,65 @@
               (should (= cancel-count 1)))
           (when (buffer-live-p viewer) (kill-buffer viewer)))))))
 
+(ert-deftest appkit-media-image-cache-validates-before-publishing ()
+  (let* ((directory (make-temp-file "appkit-image-policy-" t))
+         (source (expand-file-name "source" directory))
+         (base (expand-file-name "entry" directory))
+         (final (concat base ".png"))
+         (png (base64-decode-string
+               "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j3C8AAAAASUVORK5CYII="))
+         published failure)
+    (unwind-protect
+        (cl-labels ((acquire (&rest options)
+                      (setq published nil failure nil)
+                      (apply #'appkit-media-cache-image-resource-async
+                             (list (cons 'file source)) base
+                             (lambda (file) (setq published file))
+                             (lambda (reason) (setq failure reason))
+                             :validate-image t options)))
+          (with-temp-file source (set-buffer-multibyte nil) (insert png))
+          (acquire)
+          (should (equal published final))
+          (acquire :max-filesize 8)
+          (should failure)
+          (with-temp-file source (insert "<html>login</html>"))
+          (acquire)
+          (should failure)
+          (should-not published)
+          (should (equal png (appkit-media--read-file-prefix final 512)))
+          (should-not (file-exists-p (concat base ".img"))))
+      (delete-directory directory t))))
+
+(ert-deftest appkit-media-queued-request-retains-download-policy ()
+  (let* ((directory (make-temp-file "appkit-queued-policy-" t))
+         (target (expand-file-name "entry" directory))
+         (resource '((url . "https://example.invalid/file")))
+         (appkit-media--pending-transfers nil)
+         (appkit-media--pending-transfer-tail nil)
+         (appkit-media--active-transfer-count 1)
+         (appkit-media-transfer-concurrency 1)
+         (appkit-media--inflight-transfers (make-hash-table :test #'equal))
+         conflict used options)
+    (unwind-protect
+        (cl-letf (((symbol-function 'plz)
+                   (lambda (_method _url &rest args)
+                     (setq used plz-curl-default-args options args)
+                     nil)))
+          (appkit-media-copy-or-download-resource-async
+           resource target #'ignore #'ignore :allow-redirects nil :max-time 7 :max-filesize 128)
+          (appkit-media-copy-or-download-resource-async
+           resource target #'ignore (lambda (reason) (setq conflict reason)))
+          (should conflict)
+          (should-not used)
+          (setq appkit-media--active-transfer-count 0)
+          (appkit-media--schedule-transfers)
+          (should-not (member "--location" used))
+          (should (equal (cadr (member "--max-filesize" used)) "128"))
+          (should (= 7 (plist-get options :timeout)))
+          (funcall (plist-get options :else) "canceled")
+          (should-not (file-exists-p target)))
+      (delete-directory directory t))))
+
 (provide 'appkit-media-resource-test)
 
 ;;; appkit-media-resource-test.el ends here

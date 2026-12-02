@@ -78,7 +78,7 @@ an image header, then to the type of NAME's extension, then to
                 "application/octet-stream"))
            (dimensions
             (and (string-prefix-p "image/" media-type)
-                 (appkit-media--image-header-size file))))
+                 (appkit-media-image-file-size file))))
       (appkit-attachment--create
        :file file
        :name name

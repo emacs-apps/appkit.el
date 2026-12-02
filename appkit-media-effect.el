@@ -62,29 +62,38 @@ settlement."
   "Owned input for one cached image acquisition."
   resource
   cache-base
-  headers)
+  headers
+  options)
 
 (cl-defun appkit-media-image-acquisition-create
-    (resource cache-base &key headers)
-  "Create owned cached image acquisition input."
+    (resource cache-base &key headers max-filesize max-time (allow-redirects t) validate-image)
+  "Create a cached image acquisition with explicit transport and validation policy.
+MAX-FILESIZE (bytes) and VALIDATE-IMAGE also apply to ready cache entries."
   (appkit-media--image-acquisition-create
    :resource (copy-tree (appkit-media-resource-normalize resource))
    :cache-base (expand-file-name cache-base)
-   :headers (copy-tree headers)))
+   :headers (copy-tree headers)
+   :options (list :max-filesize max-filesize :max-time max-time
+                  :allow-redirects allow-redirects :validate-image validate-image)))
 
 (defun appkit-media-image-acquisition-start
     (_context input _observe resolve reject)
   "Start cached image acquisition INPUT and settle RESOLVE or REJECT."
-  (let ((cache-base (appkit-media-image-acquisition-cache-base input)))
-    (if-let* ((cached (appkit-media-image-cache-existing-file cache-base)))
+  (let* ((cache-base (appkit-media-image-acquisition-cache-base input))
+         (options (appkit-media-image-acquisition-options input))
+         (limit (plist-get options :max-filesize)))
+    (if-let* ((cached (appkit-media-image-cache-existing-file cache-base))
+              ((or (null limit) (<= (file-attribute-size (file-attributes cached)) limit)))
+              ((or (not (plist-get options :validate-image))
+                   (appkit-media-image-file-supported-p cached))))
         (progn
           (funcall resolve cached)
           nil)
       (let ((transfer
-             (appkit-media-cache-image-resource-async
+             (apply #'appkit-media-cache-image-resource-async
               (appkit-media-image-acquisition-resource input)
               cache-base resolve reject
-              :headers (appkit-media-image-acquisition-headers input))))
+              :headers (appkit-media-image-acquisition-headers input) options)))
         (when (appkit-media-transfer-p transfer)
           (appkit-cancellation-create
            :kind 'transport
@@ -125,6 +134,7 @@ settlement."
   display-function
   autoplay-p
   setup-function
+  observe-player-errors
   kind
   animation-loop-policy)
 
@@ -132,14 +142,15 @@ settlement."
     (resource &key label cache-key cache-directory
      (cache-policy appkit-media-video-cache-policy)
      muted loop live request-headers buffer display-function (start t)
-     setup-function kind
+     setup-function observe-player-errors kind
      (animation-loop-policy video-animation-loop-policy))
   "Create owned input for a managed video RESOURCE presentation.
 LOOP requests explicit looping and is deferred until the player reports
 seekability.  SETUP-FUNCTION, when non-nil, is called with the ready session
 and viewer buffer.  It returns nil or an `appkit-cancellation' for auxiliary
 work, which is cancelled when the viewer closes or the presentation is
-cancelled."
+cancelled.  OBSERVE-PLAYER-ERRORS reports the symbol `failed' to OBSERVE
+for an error from this player, without including private source URLs."
   (unless (or (null setup-function) (functionp setup-function))
     (error "Video presentation setup must be callable"))
   (appkit-media--video-presentation-create
@@ -156,11 +167,12 @@ cancelled."
    :display-function display-function
    :autoplay-p start
    :setup-function setup-function
+   :observe-player-errors observe-player-errors
    :kind kind
    :animation-loop-policy animation-loop-policy))
 
 (cl-defun appkit-media-playback-presentation-create
-    (playback &key label buffer display-function (start t) setup-function)
+    (playback &key label buffer display-function (start t) setup-function observe-player-errors)
   "Return managed presentation input for PLAYBACK.
 
 The shared playback plan supplies resource, kind, cache identity, mute, loop,
@@ -189,6 +201,7 @@ keyed Effect."
      :display-function display-function
      :start start
      :setup-function setup-function
+     :observe-player-errors observe-player-errors
      :kind (appkit-media-playback-kind playback)
      :animation-loop-policy
      (or (appkit-media-playback-animation-loop-policy playback)
@@ -225,11 +238,14 @@ inline and dedicated viewer to share one exact player."
          video-animation-loop-policy))))
 
 (defun appkit-media-video-presentation-start
-    (_context input _observe resolve reject)
+    (_context input observe resolve reject)
   "Present video INPUT until its viewer closes or the Effect is cancelled."
-  (let (session viewer setup-cancellation finished-p)
+  (let (session viewer setup-cancellation finished-p player-error-hook)
     (cl-labels
         ((cancel-setup ()
+           (when player-error-hook
+             (remove-hook 'video-player-error-hook player-error-hook)
+             (setq player-error-hook nil))
            (let ((capability setup-cancellation))
              (setq setup-cancellation nil)
              (when-let* ((capability)
@@ -279,6 +295,16 @@ inline and dedicated viewer to share one exact player."
                 (setq setup-cancellation capability)
                 ;; Setup can synchronously close the viewer before it returns.
                 (when finished-p (cancel-setup))))
+            (when (and (not finished-p) observe
+                       (appkit-media-video-presentation-observe-player-errors input))
+              (let ((player (appkit-media-video-session-player session)))
+                (setq player-error-hook
+                      (lambda (failed-player _reason)
+                        (when (and (not finished-p) (eq failed-player player))
+                          (funcall observe 'failed))))
+                (add-hook 'video-player-error-hook player-error-hook)
+                (when (video-player-error player)
+                  (funcall player-error-hook player nil))))
             (appkit-cancellation-create
              :kind 'logical
              :cancel #'close-presentation))
@@ -286,6 +312,23 @@ inline and dedicated viewer to share one exact player."
          (close-presentation)
          (funcall reject (error-message-string condition))
          nil)))))
+
+(cl-defun appkit-media-open-effect (&key key input success failure)
+  "Describe the current stage of a media open owned by KEY.
+An acquisition INPUT delivers the acquired path to SUCCESS.  After committing
+that result, pass the path or an `appkit-media-video-presentation' as INPUT
+to present it.  SUCCESS and FAILURE map settlements to Surface messages."
+  (let* ((starter
+          (cond ((appkit-media-image-acquisition-p input) #'appkit-media-image-acquisition-start)
+                ((appkit-media-acquisition-p input) #'appkit-media-acquisition-start)
+                ((appkit-media-video-presentation-p input) #'appkit-media-video-presentation-start)
+                ((stringp input) #'appkit-media-file-presentation-start)
+                (t (error "Invalid media open input"))))
+         (transport (memq starter '(appkit-media-image-acquisition-start
+                                    appkit-media-acquisition-start))))
+    (appkit-effect-create
+     :key key :input input :start starter :success success :failure failure
+     :cancellation-requirement (if transport 'transport 'logical))))
 
 (provide 'appkit-media-effect)
 
