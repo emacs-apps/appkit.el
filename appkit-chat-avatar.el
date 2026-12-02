@@ -55,17 +55,17 @@ When ASPECT-ONLY is non-nil, only the ratio of the two axes is needed."
            (height (plist-get props :height)))
       (cond
        ((and intrinsic
-             (not (and (display-images-p frame)
+             (not (and (appkit-media-inline-image-rendering-available-p frame)
                        (image-type-available-p (plist-get props :type)))))
         nil)
        ((and (appkit-chat-avatar--pixel-size-p intrinsic)
              (equal (plist-get props :scale) 1.0)
-             (not (or (plist-get props :margin) (plist-get props :relief)
+             (not (or (plist-get props :crop) (plist-get props :margin) (plist-get props :relief)
                       (plist-get props :rotation) (plist-get props :max-width)
                       (plist-get props :max-height)))
              (or aspect-only (and (null width) (null height))
                  (appkit-chat-avatar--pixel-size-p (cons width height))))
-        (if (or aspect-only (null width)) intrinsic (cons width height)))
+        (if (and width (not aspect-only)) (cons width height) intrinsic))
        (t (let ((size (ignore-errors (image-size image t frame))))
             (and (appkit-chat-avatar--pixel-size-p size) size)))))))
 

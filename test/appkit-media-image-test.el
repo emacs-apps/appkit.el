@@ -167,7 +167,7 @@
       (should (= previous (image-cache-size))))))
 
 (ert-deftest appkit-media-cropped-preview-keeps-gutters-and-occurrence-policy ()
-  (skip-unless (image-type-available-p 'svg))
+  (skip-unless (and (display-graphic-p) (image-type-available-p 'svg)))
   (let ((file (make-temp-file "crop #" nil ".svg")))
     (unwind-protect
         (progn
