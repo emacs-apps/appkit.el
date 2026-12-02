@@ -3,6 +3,7 @@
 (require 'ert)
 (require 'cl-lib)
 (require 'appkit-media-player)
+(require 'appkit-media-audio)
 
 (require 'appkit-test-helper)
 
@@ -210,6 +211,39 @@
         (appkit-app-close app))
       (when (file-exists-p file)
         (delete-file file)))))
+
+(ert-deftest appkit-media-audio-switch-and-retry-fence-late-file-access ()
+  (let ((audio (appkit-media-audio-create)) callbacks cancelled released played)
+    (cl-labels ((prepare (key ready _fail)
+                  (push (cons key ready) callbacks)
+                  (lambda () (push key cancelled))))
+      (cl-letf (((symbol-function 'appkit-media-player-start-file)
+                 (lambda (file &rest _args)
+                   (push file played)
+                   (appkit-media-player-session--create :status 'playing))))
+        (appkit-media-audio-start audio 'a (apply-partially #'prepare 'a))
+        (appkit-media-audio-start audio 'b (apply-partially #'prepare 'b))
+        (should (eq (plist-get (appkit-media-audio-state audio 'a) :status) 'stopped))
+        (should (appkit-media-audio-toggle audio 'b))
+        (appkit-media-audio-start audio 'a (apply-partially #'prepare 'retry))
+        (funcall (alist-get 'a callbacks) "old" (lambda () (push 'old released)))
+        (should (eq (plist-get (appkit-media-audio-state audio 'a) :status) 'preparing))
+        (funcall (alist-get 'retry callbacks) "new" (lambda () (push 'new released)))
+        (should (equal played '("new")))
+        (should (equal released '(old)))
+        (appkit-media-audio-stop audio)
+        (should (equal released '(new old)))
+        (should (equal cancelled '(b a)))))))
+
+(ert-deftest appkit-media-audio-cancels-handle-returned-after-reentrant-stop ()
+  (let ((audio (appkit-media-audio-create)) cancelled)
+    (appkit-media-audio-start
+     audio 'old
+     (lambda (_ready _fail)
+       (appkit-media-audio-start audio 'new #'ignore)
+       (lambda () (setq cancelled t))))
+    (should cancelled)
+    (should (eq (appkit-media-audio-run-key (appkit-media-audio-current audio)) 'new))))
 
 (provide 'appkit-media-player-test)
 

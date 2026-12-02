@@ -6,7 +6,39 @@
 (require 'url-util)
 (require 'appkit-media-resource)
 (require 'appkit-media-effect)
+(require 'appkit-media-download)
 (require 'appkit-test-helper)
+
+(ert-deftest appkit-media-download-sync-completion-keeps-the-delivered-file ()
+  (let ((table (make-hash-table)) delivered aborted)
+    (appkit-media-download-start
+     table 'key "target"
+     (lambda (_context _input _observe resolve _reject)
+       (funcall resolve "target")
+       (appkit-cancellation-create :kind 'transport :cancel (lambda () (setq aborted t))))
+     nil #'ignore :success (lambda (file) (setq delivered file)))
+    (should (equal delivered "target"))
+    (should-not aborted)
+    (should-not (gethash 'key table))))
+
+(ert-deftest appkit-media-download-interrupted-start-cannot-settle-its-retry ()
+  (let ((table (make-hash-table)) stale)
+    (catch 'interrupt
+      (appkit-media-download-start
+       table 'key "target"
+       (lambda (_context _input _observe resolve _reject)
+         (setq stale resolve)
+         (throw 'interrupt t))
+       nil #'ignore))
+    (should-not (gethash 'key table))
+    (appkit-media-download-start
+     table 'key "target"
+     (lambda (_context _input _observe _resolve reject)
+       (funcall stale "old")
+       (funcall reject "retry failed")
+       nil)
+     nil #'ignore)
+    (should (equal "retry failed" (plist-get (gethash 'key table) :error)))))
 
 (ert-deftest appkit-media-file-cache-retains-pending-work-while-evicting-completions ()
   (let ((cache (appkit-media-file-cache-create 1))

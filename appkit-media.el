@@ -22,6 +22,7 @@
 (require 'appkit-media-resource)
 (require 'appkit-media-effect)
 (require 'appkit-media-player)
+(require 'appkit-media-audio)
 (require 'appkit-media-video)
 (require 'appkit-media-inline)
 (require 'appkit-media-track)
